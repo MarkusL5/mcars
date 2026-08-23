@@ -1,6 +1,12 @@
 streamlit
 numpy
 matplotlib
+io
+json
+zipfile
 pandas
-scipy
-numba
+math
+time
+random
+njit
+matplotlib.pyplot

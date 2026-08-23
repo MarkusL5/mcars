@@ -10,27 +10,36 @@ import pandas as pd
 import math
 import time
 import matplotlib
-matplotlib.use('Agg') # Forces the fast, C++ rendering backend
+matplotlib.use('Agg') # Forces fast, C++ rendering backend
 import matplotlib.pyplot as plt
 
 ## Dashboard left side
 # Sets up the page, gives a header and short text for the tab. Wide layout is better for multiple graphs
 st.set_page_config(page_title="MCARS Simulator", layout="wide")
 st.title("MCARS")
-st.subheader("Monte Carlo Annealing for the Reconstruction of Surfaces, version 2.1")
+st.subheader("Monte Carlo Annealing for the Reconstruction of Surfaces, version 2.4")
 
 st.sidebar.header("📂 Load Configuration")
 uploaded_file = st.sidebar.file_uploader("Upload mcars_parameters.json", type=["json"])
 
-# Display file upload button if there is no data yet, also check if this exact data has already been simulated
+# Display file upload button if there is no data yet
 if uploaded_file is not None:
     if st.session_state.get('last_loaded_file') != uploaded_file.name:
         params = json.load(uploaded_file)
-        st.session_state.species_list = params.get("species", []) # Create the species list from the upload file
-        st.session_state.target_qs = params.get("targets", []) # Create the Q lists from the upload file
-        st.session_state.last_loaded_file = uploaded_file.name # Make sure it doesn't loop through uploading this file
-        st.rerun() # Force a refresh to draw the new lists
+        st.session_state.species_list = params.get("species", []) 
+        st.session_state.target_qs = params.get("targets", []) 
         
+        # Read parameters from JSON and use them
+        if "grid_size_n" in params: st.session_state.ui_n = params["grid_size_n"]
+        if "dot_size" in params: st.session_state.ui_dot = params["dot_size"]
+        if "radius" in params: st.session_state.ui_rad = params["radius"]
+        if "iterations" in params: st.session_state.ui_iter = params["iterations"]
+        if "initial_temp" in params: st.session_state.ui_init = params["initial_temp"]
+        if "final_temp" in params: st.session_state.ui_final = params["final_temp"]
+        
+        st.session_state.last_loaded_file = uploaded_file.name 
+        st.rerun()
+
 st.sidebar.subheader("Export Preference")
 
 # Filetype preference
@@ -40,15 +49,25 @@ use_pdf = st.sidebar.toggle(
     help="PDF is best for LaTeX and infinite zoom capability. PNG is best for Microsoft Office.")
 
 if use_pdf:
-    st.sidebar.markdown("**PDF** (High-Res Vector Graphic)")
+    st.sidebar.markdown("**PDF**")
 else:
-    st.sidebar.markdown("**PNG** (Standard Image Format)")
+    st.sidebar.markdown("**PNG**")
 
 plot_format = "pdf" if use_pdf else "png" # Sets the output file format to pdf is the toggle is on (on the right)
 
 st.sidebar.markdown("---")
 
-# Asks streamlit if it already has a species_list, target_qs or sim_results. If no (on the first run), these are defined 
+# Colormap dropdown menu
+cmap_val = st.sidebar.selectbox(
+    "Heatmap Colormap", 
+    [
+        "viridis", "magma", "plasma", "inferno", "turbo", # Sequential
+        "RdBu_r", "coolwarm", "seismic", "bwr"            # Diverging
+    ], 
+    index=3 # inferno is the default
+)
+
+# Asks streamlit if it already has a species_list, target_qs or sim_results. If not (on the first run), these are defined 
 if 'species_list' not in st.session_state:
     st.session_state.species_list = [
         {'name': 'Background', 'color': '#D3D3D3', 'ratio': 1, 'include': False}]
@@ -85,14 +104,13 @@ with st.sidebar.form("add_species_form"):
 # Display the species list including name, ratio, color and a button if the species is supposed to be included in the results
 st.sidebar.markdown("**Active Species:**")
 for i, species in enumerate(st.session_state.species_list):
-    cols = st.sidebar.columns([1, 3, 2, 2, 1], vertical_alignment="center")
+    cols = st.sidebar.columns([1, 3, 2, 1], vertical_alignment="center")
     species['color'] = cols[0].color_picker(f"cp_{i}", species['color'], label_visibility="collapsed")
     species['name'] = cols[1].text_input(f"name_{i}", species['name'], label_visibility="collapsed")
     species['ratio'] = cols[2].number_input(f"ratio_{i}", value=float(species['ratio']), format="%.3f", label_visibility="collapsed")
-    species['include'] = cols[3].checkbox("Plot", value=species['include'], key=f"chk_{i}")
     
     if i > 0:
-        if cols[4].button("❌", key=f"del_{i}"):
+        if cols[3].button("❌", key=f"del_{i}"):
             st.session_state.species_list.pop(i)
             st.rerun()
 
@@ -140,16 +158,47 @@ for i, pair in enumerate(st.session_state.target_qs):
 
 # Display the parameters of the simulation
 st.sidebar.header("Parameters")
-n_val = st.sidebar.number_input("Grid Size", value=1000, step=10)
-dot_size_calc = 640000 / (n_val**2) # Calculates dot size to keep ratio despite changes in N
-dot_size_val = st.sidebar.number_input("Dot Size", value=dot_size_calc, step=0.1)
-radius_val = st.sidebar.number_input("Probe Radius", value=2.5, step=0.1)
-iterations_val = st.sidebar.number_input("Markov Chain Steps", value=50000000, step=100000)
-t_scaler = (200.0 / n_val)**2
-init_temp_calc = 1e-6 * t_scaler
-final_temp_calc = 1e-12 * t_scaler
-initial_temp_val = st.sidebar.number_input("Initial Temperature", value=init_temp_calc, format="%.2e", step=1e-6)
-final_temp_val = st.sidebar.number_input("Final Temperature", value=final_temp_calc, format="%.2e", step=1e-12)
+if 'ui_n' not in st.session_state: # Default parameters when none are present
+    st.session_state.ui_n = 1000
+    st.session_state.ui_dot = 0.64
+    st.session_state.ui_rad = 2.5
+    st.session_state.ui_iter = 50000000
+    st.session_state.ui_init = 4e-8
+    st.session_state.ui_final = 4e-14
+
+def update_n_dependents(): # Calculate dot size and temp automatically
+    n = st.session_state.ui_n
+    st.session_state.ui_dot = 640000 / (n**2)
+    t_scale = (200.0 / n)**2
+    st.session_state.ui_init = 1e-6 * t_scale
+    st.session_state.ui_final = 1e-12 * t_scale
+
+n_val = st.sidebar.number_input("Grid Size", key="ui_n", step=10, on_change=update_n_dependents)
+dot_size_val = st.sidebar.number_input("Dot Size", key="ui_dot", step=0.1)
+radius_val = st.sidebar.number_input("Probe Radius", key="ui_rad", step=0.1)
+iterations_val = st.sidebar.number_input("Steps", key="ui_iter", step=100000)
+initial_temp_val = st.sidebar.number_input("Initial Temperature", key="ui_init", format="%.2e", step=1e-6)
+final_temp_val = st.sidebar.number_input("Final Temperature", key="ui_final", format="%.2e", step=1e-12)
+
+#Save the parameters as a json file for future simulations
+current_params = {
+    "grid_size_n": int(n_val),
+    "dot_size": dot_size_val,
+    "radius": radius_val,
+    "iterations": int(iterations_val),
+    "initial_temp": initial_temp_val,
+    "final_temp": final_temp_val,
+    "species": st.session_state.species_list,
+    "targets": st.session_state.target_qs
+}
+
+st.sidebar.download_button(
+    label="Download mcars_parameters.json",
+    data=json.dumps(current_params, indent=4),
+    file_name="mcars_parameters.json",
+    mime="application/json"
+)
+st.sidebar.markdown("---")
 
 # Create two columns to hold the output plots side-by-side
 col1, col2 = st.columns(2)
@@ -168,7 +217,6 @@ if st.sidebar.button("Run Simulation", type="primary"):
         engine_colors = [sp['color'] for sp in st.session_state.species_list]
         engine_names = [sp['name'] for sp in st.session_state.species_list] 
         engine_ratios = [sp['ratio'] for sp in st.session_state.species_list]
-        engine_flags = [sp['include'] for sp in st.session_state.species_list]
 
         # ... and ion pairs
         engine_targets = {}
@@ -180,7 +228,7 @@ if st.sidebar.button("Run Simulation", type="primary"):
         raw_data = run_mcars_math(
             n=int(n_val), name_list=engine_names, 
             use_background=True, ratios=engine_ratios, radius=radius_val,
-            target_Qs=engine_targets, iterations=int(iterations_val),
+            target_Qs=engine_targets, iterations=np.int64(iterations_val),
             initial_temp=initial_temp_val, final_temp=final_temp_val
         )
         
@@ -194,23 +242,21 @@ if st.sidebar.button("Run Simulation", type="primary"):
 
 # Update colors only
 if 'raw_data' in st.session_state:
-    with st.spinner("Generating High-Res Figures..."):
+    with st.spinner("Generating Output..."):
         
         # Grab the newest colors from the sidebar
         engine_colors = [sp['color'] for sp in st.session_state.species_list]
         engine_names = [sp['name'] for sp in st.session_state.species_list]
-        engine_flags = [sp['include'] for sp in st.session_state.species_list]
         
         # Run Art
-        fig_surface, fig_prob, fig_yield, heatmap_figs, local_qs, fig_q_dist, fig_history = generate_mcars_plots(
+        fig_surface, fig_prob, fig_loss, heatmap_figs, local_qs, fig_q_dist, fig_history = generate_mcars_plots(
             raw_data=st.session_state.raw_data,n=int(n_val), dot_size=dot_size_val, color_list=engine_colors, name_list=engine_names,
-            use_background=True, plot_flags=engine_flags,target_Qs=st.session_state.engine_targets
-        )
+            use_background=True,target_Qs=st.session_state.engine_targets, heatmap_cmap=cmap_val)
         
         st.session_state.sim_results = {
             'fig_surface': fig_surface,
             'fig_prob': fig_prob,
-            'fig_yield': fig_yield,
+            'fig_loss': fig_loss,
             'fig_q_dist': fig_q_dist, 
             'fig_history': fig_history,
             'heatmap_figs': heatmap_figs,
@@ -245,8 +291,8 @@ if st.session_state.sim_results is not None:
         metric_cols[0].metric(label=f"Yield ({pair['spA']})", value=f"{pair['yA']:.3f}")
         metric_cols[1].metric(label=f"Cond Yield ({pair['spA']} | {pair['spB']})", value=f"{pair['yA_in_B']:.3f}")
         metric_cols[2].metric(label="Target Q", value=f"{pair['target_q']:.3f}")
-    q_diff = pair['achieved_q'] - pair['target_q'] # Show 
-    metric_cols[3].metric(label="Achieved Q", value=f"{pair['achieved_q']:.3f}", delta=f"{q_diff:.3f}", delta_color="inverse") # Show achieved Q, with a green/red delta showing how close it got to the target
+        q_diff = pair['achieved_q'] - pair['target_q'] # Show 
+        metric_cols[3].metric(label="Achieved Q", value=f"{pair['achieved_q']:.3f}", delta=f"{q_diff:.3f}", delta_color="inverse") # Show achieved Q, with a green/red delta showing how close it got to the target
 
     st.markdown("### Thermodynamics & Swap Statistics")
     swap_cols = st.columns(4)
@@ -263,16 +309,15 @@ if st.session_state.sim_results is not None:
     quick_buf_surf = io.BytesIO()
     res['fig_surface'].savefig(quick_buf_surf, format="png", dpi=80, bbox_inches="tight")
     st.image(quick_buf_surf, use_container_width=True)
-    plt.close(res['fig_surface']) # Destroy the image after showing it to save RAM
 
     st.markdown("---")
     
     # Build a list of the figures the user actually asked to see based on the checkboxes
     figures_to_display = []
     figures_to_display.append(("Probability Distributions", res['fig_prob']))
-    figures_to_display.append(("Yield Comparisons", res['fig_yield']))
+    figures_to_display.append(("Loss and Temperature", res['fig_loss']))
     figures_to_display.append(("Q Distributions", res['fig_q_dist']))
-    figures_to_display.append(("History", res['fig_history']))
+    figures_to_display.append(("Q History", res['fig_history']))
     for i, hm in enumerate(res['heatmap_figs']):
         figures_to_display.append((f"Local Q-Value Heatmap {i+1}", hm))
             
@@ -289,91 +334,57 @@ if st.session_state.sim_results is not None:
         with c1:
             title, fig = figures_to_display[i]
             st.subheader(title)
-            quick_buf = io.BytesIO()
-            fig.savefig(quick_buf, format="png", dpi=80, bbox_inches="tight")
-            plt.close(fig)
-            st.image(quick_buf)
-            img_bytes = convert_fig_to_bytes(fig)
-            st.download_button(label=f"⬇️ Download", data=img_bytes, file_name=f"{title.replace(' ', '_')}.{plot_format}", mime=correct_mime, key=f"dl_{i}")
+            preview_bytes = convert_fig_to_bytes(fig, fmt="png", resolution=80)
+            st.image(preview_bytes)
             
         if i + 1 < len(figures_to_display):
             with c2:
                 title, fig = figures_to_display[i + 1]
                 st.subheader(title)
-                quick_buf = io.BytesIO()
-                fig.savefig(quick_buf, format="png", dpi=80, bbox_inches="tight")
-                plt.close(fig)
-                st.image(quick_buf)
-                img_bytes = convert_fig_to_bytes(fig)
-                st.download_button(label=f"⬇️ Download", data=img_bytes, file_name=f"{title.replace(' ', '_')}.{plot_format}", mime=correct_mime, key=f"dl_{i+1}")
-
-    # Compile and download raw data
-
-    # Convert dictionary to a printed JSON string
-    param_json = json.dumps(sim_params, indent=4)
-    
-    st.download_button(
-        label="📄 Download Simulation Parameters (.json)",
-        data=param_json,
-        file_name="mcars_parameters.json",
-        mime="application/json"
-    )
+                preview_bytes = convert_fig_to_bytes(fig, fmt="png", resolution=80)
+                st.image(preview_bytes)
     
     try:
-        # 1. Unpack all data from the session state payload
+        # Unpack all data from the session state
         spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats = st.session_state.raw_data
         engine_names = [sp['name'] for sp in st.session_state.species_list]
-        engine_flags = [sp['include'] for sp in st.session_state.species_list]
         total_probes = spot_counts.shape[0]
         
-        # 2. Re-calculate local curves for Probability Distributions
+        # Build the DataFrames for the txt files
         prob_data = {}
         for idx, name in enumerate(engine_names):
-            if engine_flags[idx]:
-                u, f = np.unique(spot_counts[:, idx], return_counts=True)
-                freq_map = dict(zip(u, f / total_probes))
-                prob_data[f"P(N)_{name}"] = freq_map
+            u, f = np.unique(spot_counts[:, idx], return_counts=True)
+            freq_map = dict(zip(u, f / total_probes))
+            prob_data[f"P(N)_{name}"] = freq_map
         
-        # Format the probability distribution mapping into a uniform dataframe
         all_counts = sorted(list(set([k for name in engine_names for k in np.unique(spot_counts[:, engine_names.index(name)])])))
         df_prob = pd.DataFrame({"N": all_counts})
         for col_name, freq_map in prob_data.items():
             df_prob[col_name] = df_prob["N"].map(freq_map).fillna(0.0)
 
-        # 3. Assemble Yield Bar Chart Data
-        yield_labels = []
-        yield_values = []
-        
-        # Global Independent Yields
+        # Assemble Yield Bar Chart Data
+        yield_labels, yield_values = [], []
         for idx, name in enumerate(engine_names):
-            if engine_flags[idx]:
-                yield_labels.append(f"Independent_{name}")
-                yield_values.append(np.mean(spot_counts[:, idx]))
+            yield_labels.append(f"Independent_{name}")
+            yield_values.append(np.mean(spot_counts[:, idx]))
                 
-        # Conditional Dependent Yields
         for (nA, nB) in st.session_state.engine_targets.keys():
             iA = engine_names.index(nA)
             iB = engine_names.index(nB)
-            if engine_flags[iA]:
-                mask_B = spot_counts[:, iB] > 0
-                yA_in_B = np.mean(spot_counts[mask_B, iA]) if np.sum(mask_B) > 0 else 0.0
-                yield_labels.append(f"Dependent_{nA}_given_{nB}")
-                yield_values.append(yA_in_B)
+            mask_B = spot_counts[:, iB] > 0
+            yA_in_B = np.mean(spot_counts[mask_B, iA]) if np.sum(mask_B) > 0 else 0.0
+            yield_labels.append(f"Dependent_{nA}_given_{nB}")
+            yield_values.append(yA_in_B)
                 
         df_yield = pd.DataFrame({"Metric": yield_labels, "Value": yield_values})
 
-        # Generate the 10k Annealing Step History Log
+        # Generate history Log
         df_history = pd.DataFrame({
-            "Step": h_steps,
-            "Loss": h_losses,
-            "Temperature": h_temps,
-            "Interval_Accepted_Good": h_swaps[:, 0],
-            "Interval_Accepted_Bad": h_swaps[:, 1],
-            "Interval_Rejected": h_swaps[:, 2],
-            "Interval_Skipped": h_swaps[:, 3]
+            "Step": h_steps, "Loss": h_losses, "Temperature": h_temps,
+            "Interval_Accepted_Good": h_swaps[:, 0], "Interval_Accepted_Bad": h_swaps[:, 1],
+            "Interval_Rejected": h_swaps[:, 2], "Interval_Skipped": h_swaps[:, 3]
         })
         
-        # Dynamic tracking columns for each target pair's path
         for idx, (nA, nB) in enumerate(st.session_state.engine_targets.keys()):
             df_history[f"Q({nA}|{nB})"] = h_qs[:, idx]
 
@@ -381,77 +392,100 @@ if st.session_state.sim_results is not None:
         for (nA, nB) in st.session_state.engine_targets.keys():
             iA = engine_names.index(nA)
             iB = engine_names.index(nB)
-            if engine_flags[iA] and engine_flags[iB]:
-                q_vals, _ = local_qs[(nA, nB)]
-                if len(q_vals) > 0:
-                    min_q = math.floor(np.min(q_vals) * 20) / 20
-                    max_q = math.ceil(np.max(q_vals) * 20) / 20
-                    bins = np.arange(min_q, max_q + 0.05, 0.05)
-                    
-                    # Compute counts and bin edges
-                    counts, edges = np.histogram(q_vals, bins=bins)
-                    probabilities = counts / len(q_vals)
-                    
-                    # Create labels for the 0.05 intervals
-                    bin_labels = [f"{edges[j]:.2f} - {edges[j+1]:.2f}" for j in range(len(counts))]
-                    
-                    # Add to our export data frame
-                    temp_df = pd.DataFrame({
-                        f"Bin_Range_{nA}|{nB}": bin_labels,
-                        f"Probability_{nA}|{nB}": probabilities
-                    })
-                    df_q_hist = pd.concat([df_q_hist, temp_df], axis=1)
-    
-        if st.checkbox("⚙️ Compile High-Resolution Master Export"): # Only run the heavy math if the user checks this box
-            with st.spinner("Rendering 400 DPI surface map and vector graphics..."): # Loading animation
+            q_vals, _ = local_qs[(nA, nB)]
+            if len(q_vals) > 0:
+                min_q = math.floor(np.min(q_vals) * 20) / 20
+                max_q = math.ceil(np.max(q_vals) * 20) / 20
+                bins = np.arange(min_q, max_q + 0.05, 0.05)
+                counts, edges = np.histogram(q_vals, bins=bins)
+                probabilities = counts / len(q_vals)
+                bin_labels = [f"{edges[j]:.2f} - {edges[j+1]:.2f}" for j in range(len(counts))]
+                temp_df = pd.DataFrame({f"Bin_Range_{nA}|{nB}": bin_labels, f"Probability_{nA}|{nB}": probabilities})
+                df_q_hist = pd.concat([df_q_hist, temp_df], axis=1)
+
+        # Build the Final Report Text
+        report_lines = [
+            "MCARS Simulation Final Report",
+            "=============================",
+            f"Total Simulation Time: {st.session_state.compute_time:.2f} seconds",
+            f"Total Iterations: {st.session_state.ui_iter:,}",
+            f"Accepted Swaps (Lower Loss): {st.session_state.swap_stats['accepted_good']:,}",
+            f"Accepted Swaps (Thermal Jump): {st.session_state.swap_stats['accepted_bad']:,}",
+            f"Rejected Swaps: {st.session_state.swap_stats['rejected']:,}",
+            f"Skipped Steps: {st.session_state.swap_stats['skipped']:,}",
+            "-----------------------------\n"
+        ]
+        for pair in st.session_state.sim_stats:
+            target, achieved = pair['target_q'], pair['achieved_q']
+            discrepancy = achieved - target
+            error_pct = (abs(discrepancy) / target) * 100 if target != 0 else 0.0
+            report_lines.append(f"Pair ({pair['spA']} | {pair['spB']})")
+            report_lines.append(f"  Target Q:      {target:.4f}")
+            report_lines.append(f"  Achieved Q:    {achieved:.4f}")
+            report_lines.append(f"  Discrepancy:   {discrepancy:+.4f} ({error_pct:.2f}% error)\n")
+        final_report_text = "\n".join(report_lines)
+
+        sim_params = {
+            "grid_size_n": st.session_state.ui_n,
+            "dot_size": st.session_state.ui_dot,
+            "radius": st.session_state.ui_rad,
+            "iterations": st.session_state.ui_iter,
+            "initial_temp": st.session_state.ui_init,
+            "final_temp": st.session_state.ui_final,
+            "species": st.session_state.species_list,
+            "targets": st.session_state.target_qs
+        }
+        param_json = json.dumps(sim_params, indent=4)
         
-                # Create the ZIP buffer
-                zip_buffer = io.BytesIO()
-                with zipfile.ZipFile(zip_buffer, "w") as zip_file:
+        st.markdown("### Export Results")
+        # Data only, so no images have to be generated
+        data_zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(data_zip_buffer, "w") as data_zip:
+            data_zip.writestr("MCARS_Final_Report.txt", final_report_text)
+            data_zip.writestr("mcars_parameters.json", param_json)
+            data_zip.writestr("data_history.csv", df_history.to_csv(index=False))
+            data_zip.writestr("data_probability_distributions.csv", df_prob.to_csv(index=False))
+            data_zip.writestr("data_yields.csv", df_yield.to_csv(index=False))
+            data_zip.writestr("data_local_q_distributions.csv", df_q_hist.to_csv(index=False))
+            
+        st.download_button(
+            label="Download Raw Data",
+            data=data_zip_buffer.getvalue(),
+            file_name="MCARS_Data_Export.zip",
+            mime="application/zip",
+            type="primary"
+        )
+
+        # Everything
+        if st.checkbox("Compile Master ZIP (Data + Images)"):
+            with st.spinner("Compiling plots and packing master package..."):
+                master_zip_buffer = io.BytesIO()
+                with zipfile.ZipFile(master_zip_buffer, "w") as master_zip:
+                    # Write the Text and Data Files
+                    master_zip.writestr("MCARS_Final_Report.txt", final_report_text)
+                    master_zip.writestr("mcars_parameters.json", param_json)
+                    master_zip.writestr("data_history.csv", df_history.to_csv(index=False))
+                    master_zip.writestr("data_probability_distributions.csv", df_prob.to_csv(index=False))
+                    master_zip.writestr("data_yields.csv", df_yield.to_csv(index=False))
+                    master_zip.writestr("data_local_q_distributions.csv", df_q_hist.to_csv(index=False))
                     
-                    # Add Dataframes (CSVs)
-                    zip_file.writestr("data_history.csv", df_history.to_csv(index=False))
-                    zip_file.writestr("data_probability_distributions.csv", df_prob.to_csv(index=False))
-                    zip_file.writestr("data_yields.csv", df_yield.to_csv(index=False))
-                    zip_file.writestr("data_local_q_distributions.csv", df_q_hist.to_csv(index=False))
+                    # Render and Write the Graphics
+                    master_zip.writestr("plot_01_surface_map.png", convert_fig_to_bytes(res['fig_surface'], fmt="png", resolution=400).getvalue())
+                    master_zip.writestr(f"probability_distributions.{plot_format}", convert_fig_to_bytes(res['fig_prob'], fmt=plot_format, resolution=250).getvalue())
+                    master_zip.writestr(f"loss_history.{plot_format}", convert_fig_to_bytes(res['fig_loss'], fmt=plot_format, resolution=250).getvalue())
+                    master_zip.writestr(f"Q_distributions.{plot_format}", convert_fig_to_bytes(res['fig_q_dist'], fmt=plot_format, resolution=250).getvalue())
+                    master_zip.writestr(f"Q_history.{plot_format}", convert_fig_to_bytes(res['fig_history'], fmt=plot_format, resolution=250).getvalue())
                     
-                    # Add Simulation Parameters (JSON)
-                    zip_file.writestr("mcars_parameters.json", param_json)
-                    
-                    # Add High-Res Figures
-                    zip_file.writestr(
-                        "plot_01_surface_map.png", 
-                        convert_fig_to_bytes(res['fig_surface'], fmt="png", resolution=400).getvalue()) # Surface map is always at 400 dpi
-                    
-                    # The plots use the users selected format with a resolution of 250 dpi
-                    zip_file.writestr(
-                        f"plot_02_probability_distributions.{plot_format}", 
-                        convert_fig_to_bytes(res['fig_prob'], fmt=plot_format, resolution=250).getvalue())
-                    zip_file.writestr(
-                        f"plot_03_yields.{plot_format}", 
-                        convert_fig_to_bytes(res['fig_yield'], fmt=plot_format, resolution=250).getvalue())
-                    zip_file.writestr(
-                        f"plot_04_q_distributions.{plot_format}", 
-                        convert_fig_to_bytes(res['fig_q_dist'], fmt=plot_format, resolution=250).getvalue())
-                    zip_file.writestr(
-                        f"plot_05_history.{plot_format}", 
-                        convert_fig_to_bytes(res['fig_history'], fmt=plot_format, resolution=250).getvalue())
-                    
-                    # Heatmaps are always png because they are quite a lot of datapoints
                     for i, hm in enumerate(res['heatmap_figs']):
-                        zip_file.writestr(
-                            f"plot_06_heatmap_{i+1}.png", 
-                            convert_fig_to_bytes(hm, fmt="png", resolution=300).getvalue()
-                        )
-                
-            # 4. Reveal the download button ONLY when the rendering is finished
-            st.success("Rendering complete!")
-            st.download_button(
-                label="⬇️ Download Master ZIP",
-                data=zip_buffer.getvalue(),
-                file_name="MCARS_Master_Export.zip",
-                mime="application/zip"
-            )
+                        master_zip.writestr(f"heatmap_{i+1}.png", convert_fig_to_bytes(hm, fmt="png", resolution=300).getvalue())
+                        
+                st.success("Master package compilation complete!")
+                st.download_button(
+                    label="Download All",
+                    data=master_zip_buffer.getvalue(),
+                    file_name="MCARS_Master_Export.zip",
+                    mime="application/zip"
+                )
         
     except Exception as e:
         st.error(f"Error compiling export package: {e}")

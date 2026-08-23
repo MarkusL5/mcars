@@ -9,6 +9,8 @@ import streamlit as st
 import matplotlib
 matplotlib.use('Agg') # Forces the fast, C++ rendering backend
 import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 @njit
 def calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, X):
@@ -71,9 +73,9 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
     curr_loss, curr_qs = calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, X) # Calculate Q from these lists (with the function above)
 
     # 2. Setup History
-    log_interval = 10000 # Can change log interval but 10,000 seems fine for now
+    log_interval = max(10000, iterations // 2000)
     log_size = iterations // log_interval
-    history_steps = np.zeros(log_size, dtype=np.int32) # Create lists for all the logs and fill them with 0
+    history_steps = np.zeros(log_size, dtype=np.int64) # Create lists for all the logs and fill them with 0
     history_losses = np.zeros(log_size, dtype=np.float64)
     history_temps = np.zeros(log_size, dtype=np.float64)
     history_swaps = np.zeros((log_size, 4), dtype=np.int64)
@@ -189,7 +191,7 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
             curr_loss = new_loss 
             curr_qs = new_qs 
             count_acc_good += 1
-        elif temp > 1e-100 and math.exp(-(new_loss - curr_loss)/temp) > random.random():
+        elif new_loss > curr_loss and math.exp(-(new_loss - curr_loss) / temp) > random.random():
             # Accepted: Bad Swap (Thermal Jump)
             colors_int[p1] = c2 
             colors_int[p2] = c1 
@@ -306,7 +308,7 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
     return spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats
 
 # Uncached math
-def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_background, plot_flags, target_Qs, global_fontsize=12):
+def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_background, target_Qs, heatmap_cmap='inferno', global_fontsize=12):
     spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats = raw_data # Unpack the raw math from memory
     total_probes = spot_counts.shape[0]
     
@@ -347,9 +349,8 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
     # Panel 2: Probability Distributions
     fig_prob, ax_prob = plt.subplots(figsize=(10, 6))
     for idx, color in enumerate(color_list):
-        if plot_flags[idx]: 
-            u, f = np.unique(spot_counts[:, idx], return_counts=True)
-            ax_prob.plot(u, f/total_probes, marker='o', color=color, label=f"{name_list[idx]}")
+        u, f = np.unique(spot_counts[:, idx], return_counts=True)
+        ax_prob.plot(u, f/total_probes, marker='o', color=color, label=f"{name_list[idx]}")
             
     ax_prob.set_yscale('log')
     ax_prob.set_xlabel("N")
@@ -357,70 +358,99 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
     ax_prob.legend()
     fig_prob.tight_layout()
 
-    # Panel 3: Barplots
-    fig_yield, ax_yield = plt.subplots(figsize=(10, 6))
-    labels, yields, bar_colors = [], [], []
+    # Panel 3: History and Temperature
+    skip = max(1, len(h_steps) // 1000)
+    fig_loss, ax_loss = plt.subplots(figsize=(10, 6))
+    ax_loss.plot(h_steps[::skip], h_losses[::skip], color='royalblue', linewidth=2, label="Total Loss")
+    ax_loss.set_yscale('log')
+    ax_loss.set_ylabel("Total Loss", color='royalblue', weight='bold')
+    ax_loss.tick_params(axis='y', labelcolor='royalblue')
     
-    # Global Yields
-    for idx, c in enumerate(color_list):
-        if plot_flags[idx]: 
-            labels.append(f"Independent\n({name_list[idx]})")
-            yields.append(np.mean(spot_counts[:, idx]))
-            bar_colors.append(c)
-            
-    # Conditional Yields
-    for (nA, nB) in target_Qs.keys():
-        iA, iB = n2i[nA], n2i[nB]
-        if plot_flags[iA]: 
-            mask_B = spot_counts[:, iB] > 0
-            yA_in_B = np.mean(spot_counts[mask_B, iA]) if np.sum(mask_B) > 0 else 0.0
-            labels.append(f"Dependent Yield\n({nA}|{nB})")
-            yields.append(yA_in_B)
-            bar_colors.append(color_list[iA]) 
-            
-    if yields:
-        bars = ax_yield.bar(range(len(yields)), yields, color=bar_colors, edgecolor='black', linewidth=1.2, alpha=0.85)
-        ax_yield.set_xticks(range(len(yields)))
-        ax_yield.set_xticklabels(labels)
-        for bar in bars:
-            height = bar.get_height()
-            ax_yield.text(bar.get_x() + bar.get_width()/2., height + (max(yields)*0.02), f'{height:.3f}', ha='center', va='bottom')
-        ax_yield.set_ylim(0, max(yields) * 1.2)
-        ax_yield.set_ylabel("Yield")
-    fig_yield.tight_layout()
+    ax_temp = ax_loss.twinx()
+    ax_temp.plot(h_steps[::skip], h_temps[::skip], color='darkorange', alpha=0.7, label="Temperature")
+    ax_temp.set_yscale('log')
+    ax_temp.set_ylabel("Temperature", color='darkorange', weight='bold')
+    ax_temp.tick_params(axis='y', labelcolor='darkorange')
+    
+    lines_1, labels_1 = ax_loss.get_legend_handles_labels()
+    lines_2, labels_2 = ax_temp.get_legend_handles_labels()
+    ax_loss.legend(lines_1 + lines_2, labels_1 + labels_2, loc='upper center', bbox_to_anchor=(0.5, -0.15), ncol=2)
+
+    fig_loss.tight_layout()
 
     # Panel 4: Heatmaps
     heatmap_figs = []
+    
+    # Define list of diverging colormaps
+    diverging_maps = ["RdBu_r", "coolwarm", "seismic", "bwr"]
+    
     for (nA, nB) in target_Qs.keys():
         iA, iB = n2i[nA], n2i[nB]
-        if plot_flags[iA] and plot_flags[iB]:
-            fig_hm, ax_hm = plt.subplots(figsize=(6, 5))
-            q_vals, mask_B = local_qs[(nA, nB)]
-            sc = ax_hm.scatter(spot_centers[mask_B, 0], spot_centers[mask_B, 1], c=q_vals, cmap='viridis', s=25)
-            plt.colorbar(sc, ax=ax_hm, label=f'Local Q({nA}|{nB})')
-            ax_hm.axis('off')
-            fig_hm.tight_layout()
-            heatmap_figs.append(fig_hm)
+        fig_hm, ax_hm = plt.subplots(figsize=(12, 10.392))
+        q_vals, mask_B = local_qs[(nA, nB)]
+        
+        if len(q_vals) > 0:
+            # Filter zeros to avoid log errors
+            valid_qs = q_vals[q_vals > 0] 
+            if len(valid_qs) > 0:
+                # Use percentiles to ignore freak spikes
+                q_max = np.percentile(valid_qs, 99) 
+                q_min = np.percentile(valid_qs, 1)  
+            else:
+                q_max, q_min = 2.0, 0.5
+        else:
+            q_max, q_min = 2.0, 0.5
+
+        # Dynamic Normalization
+        if heatmap_cmap in diverging_maps:
+            # Find which deviation is physically larger: aggregation or segregation
+            max_deviation = max(q_max, 1.0 / q_min if q_min > 0 else 10.0)
+            
+            # Force perfect reciprocal limits so 1.0 is the exact geometric center
+            dynamic_norm = mcolors.LogNorm(vmin=(1.0 / max_deviation), vmax=max_deviation)
+        else:
+            # Standard log scale for sequential colormaps
+            dynamic_norm = mcolors.LogNorm(vmin=0.1, vmax=q_max if q_max > 0.1 else 1.0)
+            
+        sc = ax_hm.scatter(
+            spot_centers[mask_B, 0], 
+            spot_centers[mask_B, 1], 
+            c=q_vals, 
+            cmap=heatmap_cmap, 
+            s=dot_size, 
+            edgecolors='none', 
+            norm=dynamic_norm
+        )
+        
+        ax_hm.set_xlim(-1, n + 1)
+        ax_hm.set_ylim(-1, (n * 0.866) + 1)
+        ax_hm.set_aspect('equal')
+
+        divider = make_axes_locatable(ax_hm)
+        cax = divider.append_axes("right", size="4%", pad=0.1)
+        
+        plt.colorbar(sc, cax=cax, label=f'Local Q({nA}|{nB})')
+        ax_hm.axis('off')
+        fig_hm.tight_layout()
+        heatmap_figs.append(fig_hm)
 
     # Panel 5: Q distributions
     fig_q_dist, ax_q_dist = plt.subplots(figsize=(10, 6))
     
     for (nA, nB), (q_vals, mask_B) in local_qs.items():
         iA, iB = n2i[nA], n2i[nB]
-        if plot_flags[iA] and plot_flags[iB]: # Only plot if both species are flagged for plotting
-            if len(q_vals) > 0:
-                
-                max_val = min(50.0, np.max(q_vals)) 
-                max_q = math.ceil(max_val * 20) / 20
-                bins = np.arange(min_q, max_q + 0.05, 0.05)
+        if len(q_vals) > 0:
+            min_q = math.floor(np.min(q_vals) * 20) / 20
+            max_val = min(50.0, np.max(q_vals)) 
+            max_q = math.ceil(max_val * 20) / 20
+            bins = np.arange(min_q, max_q + 0.05, 0.05)
+        
+            weights = np.ones_like(q_vals) / len(q_vals) # Calculate weights to show relative probability
             
-                weights = np.ones_like(q_vals) / len(q_vals) # Calculate weights to show relative probability
-                
-                ax_q_dist.hist(q_vals, bins=bins, weights=weights, histtype='step', linewidth=2, color=color_list[iA], label=f"Q({nA}|{nB})") # Use the color of Species A for the histogram line/step
+            ax_q_dist.hist(q_vals, bins=bins, weights=weights, histtype='step', linewidth=2, color=color_list[iA], label=f"Q({nA}|{nB})") # Use the color of Species A for the histogram line/step
                 
     ax_q_dist.set_xlabel("Local Q Value")
     ax_q_dist.set_ylabel("Probability")
-    ax_q_dist.set_title("Distribution of Q-Values")
     ax_q_dist.grid(True, linestyle="--", alpha=0.5)
     ax_q_dist.legend()
     fig_q_dist.tight_layout()
@@ -440,11 +470,10 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
     for idx, (nA, nB) in enumerate(target_Qs.keys()):
         iA = n2i[nA]
         ax_q.plot(h_steps[::skip], h_qs[::skip, idx], color=color_list[iA], linestyle='-', alpha=0.7, linewidth=1.5, label=f"Achieved Q({nA}|{nB})") # Plot the achieved Q trajectory
-        target_val = target_Qs[(nA, nB)]         # Plot a faint horizontal dotted line for the actual Target Q
+        target_val = target_Qs[(nA, nB)]        # Plot a faint horizontal dotted line for the actual Target Q
         ax_q.axhline(target_val, color=color_list[iA], linestyle=':', alpha=0.8, label=f"Target Q({nA}|{nB})")
 
     ax_q.set_ylabel("Q Value", weight='bold')
-    ax_loss.set_title("Optimization History")
     
     # Combine legends from both axes
     lines_1, labels_1 = ax_loss.get_legend_handles_labels()
@@ -456,4 +485,4 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
     
     fig_history.tight_layout()
 
-    return fig_surface, fig_prob, fig_yield, heatmap_figs, local_qs, fig_q_dist, fig_history
+    return fig_surface, fig_prob, fig_loss, heatmap_figs, local_qs, fig_q_dist, fig_history
