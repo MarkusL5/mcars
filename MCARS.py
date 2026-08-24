@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 # Sets up the page, gives a header and short text for the tab. Wide layout is better for multiple graphs
 st.set_page_config(page_title="MCARS Simulator", layout="wide")
 st.title("MCARS")
-st.subheader("Monte Carlo Annealing for the Reconstruction of Surfaces, version 2.4")
+st.subheader("Monte Carlo Annealing for the Reconstruction of Surfaces, version 2.5.1")
 
 st.sidebar.header("📂 Load Configuration")
 uploaded_file = st.sidebar.file_uploader("Upload mcars_parameters.json", type=["json"])
