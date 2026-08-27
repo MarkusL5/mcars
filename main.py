@@ -130,7 +130,7 @@ def main_page():
         with ui.row().classes('items-center gap-3'):
             ui.icon('hub').classes('text-2xl')
             with ui.column().classes('gap-0'):
-                ui.label('MCARS. v2.6').classes('text-xl font-bold leading-none')
+                ui.label('MCARS. v3.0').classes('text-xl font-bold leading-none')
                 ui.label('Monte Carlo Annealing for the Reconstruction of Surfaces').classes('text-xs opacity-70 leading-none')
         ui.switch('Dark mode').bind_value(dark_mode).props('color=white keep-color')
 
