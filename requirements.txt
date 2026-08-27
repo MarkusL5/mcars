@@ -1,12 +1,7 @@
-streamlit
+nicegui
 numpy
-matplotlib
-io
-json
-zipfile
+scipy
 pandas
-math
-time
-random
-njit
-matplotlib.pyplot
+matplotlib
+numba
+plotly
