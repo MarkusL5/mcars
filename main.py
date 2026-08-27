@@ -48,7 +48,6 @@ def convert_fig_to_bytes(fig, fmt="png", resolution=300) -> bytes:
     buf.seek(0)
     return buf.read()
 
-
 def fig_to_data_url(fig, resolution=90) -> str:
     png_bytes = convert_fig_to_bytes(fig, fmt="png", resolution=resolution)
     encoded = base64.b64encode(png_bytes).decode("utf-8")
@@ -69,7 +68,7 @@ def _build_qdist_plotly_figure(local_qs, local_qs_advanced, color_list, name_lis
         probabilities = counts / len(q_vals)
         fig.add_trace(go.Scatter(
             x=edges[:-1], y=probabilities, mode='lines', name=label,
-            line=dict(shape='hv', color=color, dash='dash' if dashed else 'solid'),
+            line=dict(shape='hv', color=color),
         ))
 
     for (nA, nB), (q_vals, mask_B) in local_qs.items():

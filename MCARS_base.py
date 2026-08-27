@@ -530,16 +530,8 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
 
     # Panel 6: History
     skip = max(1, len(h_steps) // 1000)  # Skip several steps to reduce time to render
-    fig_history, ax_loss = plt.subplots(figsize=(10, 6))
+    fig_history, ax_q = plt.subplots(figsize=(10, 6))
 
-    # Plot Total Loss on the primary Y-axis
-    ax_loss.plot(h_steps[::skip], h_losses[::skip], color='royalblue', linewidth=2, label="Total Loss")
-    ax_loss.set_xlabel("Annealing Step")
-    ax_loss.set_ylabel("Total Loss", color='royalblue', weight='bold')
-    ax_loss.tick_params(axis='y', labelcolor='royalblue')
-
-    # Create secondary Y-axis for the Q values
-    ax_q = ax_loss.twinx()
     for idx, (nA, nB) in enumerate(target_Qs.keys()):
         iA = n2i[nA]
         ax_q.plot(h_steps[::skip], h_qs[::skip, idx], color=color_list[iA], linestyle='-', alpha=0.7, linewidth=1.5, label=f"Achieved Q({nA}|{nB})")  # Plot the achieved Q trajectory
@@ -571,8 +563,8 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
             iA = n2i[nA]
             pair_idx = pair_index_by_name[(nA, nB)]
             target_q = advanced_target_Qs[(nA, nB)][n_val]
-            ax_adv.plot(h_steps[::skip], h_adv_qs[::skip, pair_idx, n_val], linestyle='-', alpha=0.7, linewidth=1.5, label=f"Achieved Q({nA}|{nB}, N={n_val})") 
-            ax_adv.axhline(target_q, linestyle=':', alpha=0.8, label=f"Target Q({nA}|{nB}, N={n_val})") # Line for target Q values
+            line, = ax_adv.plot(h_steps[::skip], h_adv_qs[::skip, pair_idx, n_val], linestyle='-', alpha=0.7, linewidth=1.5, label=f"Achieved Q({nA}|{nB}, N={n_val})")
+            ax_adv.axhline(target_q, color=line.get_color(), linestyle=':', alpha=0.8, label=f"Target Q({nA}|{nB}, N={n_val})") # Dotted line to show target value
 
         ax_adv.set_xlabel("Annealing Step")
         ax_adv.set_ylabel("Advanced Q Value", weight='bold')
