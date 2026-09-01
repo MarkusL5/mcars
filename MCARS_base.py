@@ -466,9 +466,9 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
 
         if heatmap_cmap in diverging_maps:
             max_deviation = max(q_max, 1.0 / q_min if q_min > 0 else 10.0)
-            dynamic_norm = mcolors.LogNorm(vmin=(1.0 / max_deviation), vmax=max_deviation)
+            dynamic_norm = mcolors.Normalize(vmin=(1.0 / max_deviation), vmax=max_deviation)
         else:
-            dynamic_norm = mcolors.LogNorm(vmin=0.1, vmax=q_max if q_max > 0.1 else 1.0)
+            dynamic_norm = mcolors.Normalize(vmin=0.1, vmax=q_max if q_max > 0.1 else 1.0)
 
         sc = ax_hm.scatter(
             spot_centers[mask, 0], spot_centers[mask, 1], c=q_vals,

@@ -1,17 +1,21 @@
 import io
+import os
 import json
 import math
 import time
+import socket
 import zipfile
 import base64
 import numpy as np
 import pandas as pd
 from nicegui import ui, run
+import matplotlib.pyplot as plt
 import plotly.graph_objects as go
 
 from MCARS_base import run_mcars_math, generate_mcars_plots
 from MCARS_advanced import NUM_N_BINS, MAX_N
 
+version_number = '3.0.1'
 
 COLORMAP_OPTIONS = [
     "inferno", "viridis", "magma", "plasma", "turbo",   # sequential
@@ -129,7 +133,7 @@ def main_page():
         with ui.row().classes('items-center gap-3'):
             ui.icon('hub').classes('text-2xl')
             with ui.column().classes('gap-0'):
-                ui.label('MCARS. v3.0').classes('text-xl font-bold leading-none')
+                ui.label(f'MCARS. {version_number}').classes('text-xl font-bold leading-none')
                 ui.label('Monte Carlo Annealing for the Reconstruction of Surfaces').classes('text-xs opacity-70 leading-none')
         ui.switch('Dark mode').bind_value(dark_mode).props('color=white keep-color')
 
@@ -365,13 +369,13 @@ def main_page():
                     pairs_container.clear()
                     with pairs_container:
                         for i, pair in enumerate(target_qs):
-                            with ui.row().classes('items-center justify-between gap-3 w-full'):
-                                ui.label(f"{pair['sp1_name']} | {pair['sp2_name']}")
+                            with ui.row().classes('items-center gap-3 w-full'):
+                                ui.label(f"{pair['sp1_name']} | {pair['sp2_name']}").classes('w-64')
                                 if pair.get('advanced'):
                                     n_summary = ', '.join(f"N={n}:{t:.2f}" for n, t in sorted(pair['per_n'].items()))
-                                    ui.label(f"Advanced — {n_summary}").classes('opacity-70')
+                                    ui.label(f"Advanced — {n_summary}").classes('opacity-70 flex-grow')
                                 else:
-                                    ui.label(f"Q: {pair['target']:.1f}").classes('opacity-70')
+                                    ui.label(f"Q: {pair['target']:.1f}").classes('opacity-70 flex-grow')
                                 ui.button(icon='close', on_click=lambda _, i=i: remove_pair(i)).props('outline dense color=negative').style(f'height: {ROW_HEIGHT}px; width: {ROW_HEIGHT}px; border-radius: {RADIUS_BOXES};')
 
                 def remove_pair(i):
@@ -479,6 +483,20 @@ def main_page():
             target_Qs=engine_targets,
             heatmap_cmap=cmap_select.value,
             advanced_target_Qs=last_run.get('engine_advanced_targets', {}),)
+
+        # Closes figures as soon as a second simulation is started, so they don't clog the memory
+        old_figs = last_run.get('figs')
+        if old_figs:
+            plt.close(old_figs['surface'])
+            plt.close(old_figs['prob'])
+            plt.close(old_figs['loss'])
+            plt.close(old_figs['q_dist'])
+            plt.close(old_figs['history'])
+            if old_figs.get('adv_history') is not None:
+                plt.close(old_figs['adv_history'])
+            for title, hm in old_figs['heatmaps']:
+                plt.close(hm)
+
         
         # Stash the figures and Q values so the export buttons can reuse them
         last_run['figs'] = {'surface': fig_surface, 'prob': fig_prob, 'loss': fig_loss, 'heatmaps': heatmap_figs, 'q_dist': fig_q_dist, 'history': fig_history, 'adv_history': fig_adv_history,}
@@ -523,7 +541,7 @@ def main_page():
         with other_plots_area:
             _plot_tile('Probability Distributions', fig_prob)
             _plot_tile('Loss and Temperature', fig_loss)
-            with ui.card().classes('p-4').props(CARD_PROPS).style(CARD_STYLE + ' min-width: 420px; max-width: 60%; flex: 1 1 600px;'):
+            with ui.card().classes('p-4').props(CARD_PROPS).style(CARD_STYLE + ' min-width: 420px; max-width: 48%; flex: 1 1 420px;'):
                 ui.label('Q Distributions').classes('font-semibold mb-1')
                 ui.plotly(_build_qdist_plotly_figure(local_qs, local_qs_advanced, current_colors, engine_names)).classes('w-full h-96')
             _plot_tile('Q History', fig_history)
@@ -818,5 +836,18 @@ def main_page():
     refresh_button.on_click(render_results)
 
 # Prevents the multithread to start another run after finishing
+# Starts with port 8080 and searches for another port if 8080 is not free
+def find_free_port(preferred=8080, search_range=100):
+    for port in range(preferred, preferred + search_range):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(('', port))
+                return port
+            except OSError:
+                continue  # something else is already using this one — try the next
+    raise RuntimeError(f"Could not find a free port between {preferred} and {preferred + search_range}")
+
 if __name__ == "__main__":
-    ui.run(title='MCARS', reload=False)
+    port = find_free_port()
+    print(f"Starting MCARS on port {port} — open http://localhost:{port} in your browser.")
+    ui.run(title='MCARS', reload=False, port=port, show=False, reconnect_timeout=300000)
