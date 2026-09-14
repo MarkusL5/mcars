@@ -2,15 +2,15 @@
 ### Dr. Markus Langner, University of Mississippi
 _____________________________
 ### 0 Installation
-Download the entire content of the folder  
-Open anaconda prompt  
-Move to the folder containing MCARS
-Create a dedicated environment: `conda create -n mcars python=3.11`  
-Start the mcars environment: `conda activate mcars`  
-Install the required software in this environment: `pip install -r requirements.txt `  
-Start MCARS: `python main.py` to choose port 8080, if free, or search for a free one  
-Or use `python main.py -- port XYZ` to use a specific port  
-Copy the localhost address toa browser
+- Download the entire content of the folder  
+- Open anaconda prompt  
+- Move to the folder containing MCARS  
+- Create a dedicated environment: `conda create -n mcars python=3.11`  
+- Start the mcars environment: `conda activate mcars`  
+- Install the required software in this environment: `pip install -r requirements.txt `  
+- Start MCARS: `python main.py` to automatically search for a free port  
+- Or use `python main.py -- port XYZ` to use a specific port  
+- Copy the localhost address to a browser
 
 ### 1 Mathematical background
 This work aims to bridge the gap from NP-SIMS to publication ready images, visualizing the yields and correlation coefficients. The algorithm treats the surface as a thermodynamic system, which undergoes annealing steps, to approach a surface that fits the experimental data. The main metric describing the success of the algorithm is the loss, E, describing the discrepancy between experimental and simulated Q values for each individual ion pair, m.
