@@ -1,7 +1,7 @@
-nicegui
+nicegui>=3.0
 numpy
-scipy
 pandas
 matplotlib
-numba
 plotly
+scipy
+numba

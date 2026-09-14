@@ -15,7 +15,7 @@ import plotly.graph_objects as go
 from MCARS_base import run_mcars_math, generate_mcars_plots
 from MCARS_advanced import NUM_N_BINS, MAX_N
 
-version_number = '3.0.1'
+version_number = '3.2'
 
 COLORMAP_OPTIONS = [
     "inferno", "viridis", "magma", "plasma", "turbo",   # sequential
@@ -121,9 +121,8 @@ def main_page():
         {'name': 'Background', 'color': '#D3D3D3', 'ratio': 1.0},
     ]
     target_qs = []  # Input for ion pairs and their Q value
-
-    # Holds all the data from a finished simulation
-    last_run = {}
+    distribution_targets_list = []  # Takes P(N) entries
+    last_run = {} # Holds all the data from a finished simulation
 
     # Enable dark mode
     dark_mode = ui.dark_mode(value=True)
@@ -133,7 +132,7 @@ def main_page():
         with ui.row().classes('items-center gap-3'):
             ui.icon('hub').classes('text-2xl')
             with ui.column().classes('gap-0'):
-                ui.label(f'MCARS. {version_number}').classes('text-xl font-bold leading-none')
+                ui.label(f'MCARS {version_number}').classes('text-xl font-bold leading-none')
                 ui.label('Monte Carlo Annealing for the Reconstruction of Surfaces').classes('text-xs opacity-70 leading-none')
         ui.switch('Dark mode').bind_value(dark_mode).props('color=white keep-color')
 
@@ -163,15 +162,16 @@ def main_page():
                         sp1 = t.get('sp1_name', t.get('sp1'))
                         sp2 = t.get('sp2_name', t.get('sp2'))
                         if t.get('advanced'):
-                            # JSON only allows string keys, so per_n's N values
-                            # come back as strings ("0", "3", ...) — convert
-                            # back to int, since the rest of the app indexes
-                            # lists/arrays by N.
                             per_n = {int(n_str): target_q for n_str, target_q in t.get('per_n', {}).items()}
                             target_qs.append({'sp1_name': sp1, 'sp2_name': sp2, 'advanced': True, 'per_n': per_n})
                         else:
                             target_qs.append({'sp1_name': sp1, 'sp2_name': sp2, 'advanced': False, 'target': t.get('target', 1.0)})
-            
+
+                    distribution_targets_list.clear()
+                    for d in params.get('distribution_targets', []):
+                        per_n = {int(n_str): target_p for n_str, target_p in d.get('per_n', {}).items()}
+                        distribution_targets_list.append({'species_name': d['species_name'], 'per_n': per_n})
+                    
                     if 'grid_size_n' in params:
                         n_input.set_value(params['grid_size_n'])
                     if 'dot_size' in params:
@@ -187,6 +187,7 @@ def main_page():
             
                     render_species()
                     render_pairs()
+                    render_distributions()
                     ui.notify(f'Loaded {e.file.name}', type='positive')
             
                 except Exception as ex:
@@ -245,12 +246,16 @@ def main_page():
                     current_names = [sp['name'] for sp in species_list]
                     sp_a_select.options = current_names
                     sp_b_select.options = current_names
+                    dist_species_select.options = current_names
                     if sp_a_select.value not in current_names:
                         sp_a_select.value = current_names[0] if current_names else None
                     if sp_b_select.value not in current_names:
                         sp_b_select.value = current_names[0] if current_names else None
+                    if dist_species_select.value not in current_names:
+                        dist_species_select.value = current_names[0] if current_names else None
                     sp_a_select.update()
                     sp_b_select.update()
+                    dist_species_select.update()
 
                 def render_species():
                     species_container.clear()
@@ -281,6 +286,83 @@ def main_page():
                     render_species()
 
                 ui.button('Auto-Calc Background Ratio', on_click=auto_calc_background, color=None).classes('w-full').props('outline').style(f'border-radius: {RADIUS_BUTTONS};')
+
+            # ================================
+            # TARGET PROBABILITY DISTRIBUTIONS
+            # ================================
+            with ui.column().classes('w-full gap-3'):
+                ui.label('Target Probability Distributions').classes('text-lg font-semibold')
+
+                # ---- Add-new-distribution card ----
+                with ui.card().classes('w-full p-4 gap-3').props(CARD_PROPS).style(CARD_STYLE):
+                    ui.label('Species').classes('text-sm')
+                    initial_dist_names = [sp['name'] for sp in species_list]
+                    dist_species_select = styled(ui.select(initial_dist_names, value=initial_dist_names[0])).classes('w-full')
+
+                    pending_dist_per_n = {}  # {N: target_p} for the distribution currently being built
+
+                    ui.label(f'Target P(N) (N = 0 to {MAX_N})').classes('text-sm mt-2')
+                    with ui.row().classes('w-full gap-2 items-end no-wrap'):
+                        dist_n_value_input = styled(ui.number(label='N', value=0, step=1, min=0, max=MAX_N)).classes('w-24')
+                        dist_n_target_input = styled(ui.number(label='Target P(N)', value=0.1, step=0.001, format='%.4f')).classes('flex-grow')
+
+                        def add_pending_dist_n():
+                            n_val = int(dist_n_value_input.value)
+                            if n_val < 0 or n_val > MAX_N:
+                                ui.notify(f'N must be between 0 and {MAX_N}.', type='warning')
+                                return
+                            pending_dist_per_n[n_val] = dist_n_target_input.value
+                            render_pending_dist_per_n()
+
+                        ui.button(icon='add', on_click=add_pending_dist_n, color=None).props('dense')
+
+                    pending_dist_list_container = ui.column().classes('w-full gap-1')
+
+                    def render_pending_dist_per_n():
+                        pending_dist_list_container.clear()
+                        with pending_dist_list_container:
+                            for n_val, target_p in sorted(pending_dist_per_n.items()):
+                                with ui.row().classes('items-center justify-between gap-2 w-full'):
+                                    ui.label(f"N={n_val}: P={target_p:.4f}").classes('text-sm')
+                                    ui.button(icon='close', on_click=lambda _, n=n_val: remove_pending_dist_n(n)).props('flat dense round color=negative')
+
+                    def remove_pending_dist_n(n_val):
+                        pending_dist_per_n.pop(n_val, None)
+                        render_pending_dist_per_n()
+
+                    def add_distribution():
+                        if not pending_dist_per_n:
+                            ui.notify('Add at least one N value first.', type='warning')
+                            return
+                        distribution_targets_list.append({
+                            'species_name': dist_species_select.value,
+                            'per_n': dict(pending_dist_per_n),
+                        })
+                        pending_dist_per_n.clear()
+                        render_pending_dist_per_n()
+                        render_distributions()
+
+                    ui.button('Add Distribution', on_click=add_distribution, color=None).props('outline').style(f'border-radius: {RADIUS_BUTTONS};').classes('mt-2')
+
+                # Active distributions list
+                ui.label('Active Distributions:').classes('text-md font-semibold mt-1')
+                distributions_container = ui.column().classes('w-full gap-3')
+
+                def render_distributions():
+                    distributions_container.clear()
+                    with distributions_container:
+                        for i, dist in enumerate(distribution_targets_list):
+                            with ui.row().classes('items-center gap-3 w-full'):
+                                ui.label(dist['species_name']).classes('w-64')
+                                n_summary = ', '.join(f"N={n}:{p:.4f}" for n, p in sorted(dist['per_n'].items()))
+                                ui.label(n_summary).classes('opacity-70 flex-grow')
+                                ui.button(icon='close', on_click=lambda _, i=i: remove_distribution(i)).props('outline dense color=negative').style(
+                                    f'height: {ROW_HEIGHT}px; width: {ROW_HEIGHT}px; border-radius: {RADIUS_BOXES};'
+                                )
+
+                def remove_distribution(i):
+                    distribution_targets_list.pop(i)
+                    render_distributions()
 
             # ===============================
             # TARGET CORRELATION COEFFICIENTS
@@ -384,7 +466,8 @@ def main_page():
                     
                 render_species()
                 render_pairs()
-
+                render_distributions()
+            
             # Parameters
             with ui.card().classes('w-full p-4 gap-4').props(CARD_PROPS).style(CARD_STYLE):
                 ui.label('Parameters').classes('text-lg font-semibold mb-1')
@@ -427,7 +510,7 @@ def main_page():
                         "final_temp": final_temp_input.value,
                         "species": species_list,
                         "targets": target_qs,
-                    }
+                        "distribution_targets": distribution_targets_list,}
 
                 def save_config():
                     data = json.dumps(current_config_dict(), indent=4).encode('utf-8')
@@ -482,7 +565,8 @@ def main_page():
             use_background=True,
             target_Qs=engine_targets,
             heatmap_cmap=cmap_select.value,
-            advanced_target_Qs=last_run.get('engine_advanced_targets', {}),)
+            advanced_target_Qs=last_run.get('engine_advanced_targets', {}),
+            distribution_targets=last_run.get('engine_distribution_targets', {}),)
 
         # Closes figures as soon as a second simulation is started, so they don't clog the memory
         old_figs = last_run.get('figs')
@@ -519,9 +603,17 @@ def main_page():
             for pair in last_run.get('adv_sim_stats', []):
                 ui.label(f"Target Pair (Advanced): {pair['spA']} | {pair['spB']}").classes('font-medium mt-1')
                 with ui.row().classes('gap-8 flex-wrap mb-1'):
+                    _metric('Average Q', f"{pair['standard_style_q']:.3f}")
                     for entry in pair['per_n']:
                         q_diff = entry['achieved_q'] - entry['target_q']
                         _metric(f"N={entry['N']}", f"{entry['achieved_q']:.3f} (target {entry['target_q']:.3f}, {q_diff:+.3f})")
+                        
+            for dist in last_run.get('dist_sim_stats', []):
+                ui.label(f"Target Distribution: {dist['species']}").classes('font-medium mt-1')
+                with ui.row().classes('gap-8 flex-wrap mb-1'):
+                    for entry in dist['per_n']:
+                        p_diff = entry['achieved_p'] - entry['target_p']
+                        _metric(f"N={entry['N']}", f"{entry['achieved_p']:.4f} (target {entry['target_p']:.4f}, {p_diff:+.4f})")
 
             ui.label('Thermodynamics & Swap Statistics').classes('text-md font-semibold mt-2')
             with ui.row().classes('gap-8 flex-wrap mb-1'):
@@ -589,7 +681,7 @@ def main_page():
 
     def _assemble_export_dataframes():
         raw_data = last_run['raw_data']
-        spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs = raw_data
+        spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats = raw_data
         engine_names = last_run['engine_names']
         engine_targets = last_run['engine_targets']
         total_probes = spot_counts.shape[0]
@@ -607,10 +699,26 @@ def main_page():
             u, f = np.unique(spot_counts[:, idx], return_counts=True)
             freq_map = dict(zip(u, f / total_probes))
             prob_data[f"P(N)_{name}"] = freq_map
-        all_counts = sorted(set(k for name in engine_names for k in np.unique(spot_counts[:, engine_names.index(name)])))
+        observed_counts = set(k for name in engine_names for k in np.unique(spot_counts[:, engine_names.index(name)]))
+        engine_distribution_targets = last_run.get('engine_distribution_targets', {})
+        target_n_values = set()
+        for per_n_targets in engine_distribution_targets.values():
+            for n_val, target_p in enumerate(per_n_targets):
+                if target_p is not None:
+                    target_n_values.add(n_val)
+        all_counts = sorted(observed_counts | target_n_values)
+
         df_prob = pd.DataFrame({"N": all_counts})
         for col_name, freq_map in prob_data.items():
             df_prob[col_name] = df_prob["N"].map(freq_map).fillna(0.0)
+
+        for name, per_n_targets in engine_distribution_targets.items():
+            target_map = {n_val: target_p for n_val, target_p in enumerate(per_n_targets) if target_p is not None}
+            # Left as NaN where no target was given for that N — NaN
+            # correctly means "no target set here", which is genuinely
+            # different from a target of exactly 0.0, so unlike the
+            # achieved columns above, this is NOT filled to zero.
+            df_prob[f"Target_P(N)_{name}"] = df_prob["N"].map(target_map)
 
         # Yields (independent & conditional)
         yield_labels, yield_values = [], []
@@ -676,8 +784,9 @@ def main_page():
             f"Accepted Swaps (Thermal Jump): {swap_stats['accepted_bad']:,}",
             f"Rejected Swaps: {swap_stats['rejected']:,}",
             f"Skipped Steps: {swap_stats['skipped']:,}",
-            "-----------------------------\n",
-        ]
+            "-----------------------------\n",]
+        
+        # Prints Q data, target and achieved
         for pair in last_run['sim_stats']:
             target, achieved = pair['target_q'], pair['achieved_q']
             discrepancy = achieved - target
@@ -686,7 +795,8 @@ def main_page():
             report_lines.append(f"  Target Q:      {target:.4f}")
             report_lines.append(f"  Achieved Q:    {achieved:.4f}")
             report_lines.append(f"  Discrepancy:   {discrepancy:+.4f} ({error_pct:.2f}% error)\n")
-
+            
+        # Same for advanced Q data  
         for pair in last_run.get('adv_sim_stats', []):
             report_lines.append(f"Pair ({pair['spA']} | {pair['spB']}) — Advanced")
             for entry in pair['per_n']:
@@ -698,12 +808,23 @@ def main_page():
                 report_lines.append(f"    Achieved Q:    {achieved:.4f}")
                 report_lines.append(f"    Discrepancy:   {discrepancy:+.4f} ({error_pct:.2f}% error)")
             report_lines.append("")
-
+            
+        # Prints advanced probability distrivutions    
+        for dist in last_run.get('dist_sim_stats', []):
+            report_lines.append(f"Species ({dist['species']}) — Target Distribution")
+            for entry in dist['per_n']:
+                target, achieved = entry['target_p'], entry['achieved_p']
+                discrepancy = achieved - target
+                error_pct = (abs(discrepancy) / target) * 100 if target != 0 else 0.0
+                report_lines.append(f"  N={entry['N']}:")
+                report_lines.append(f"    Target P(N):      {target:.4f}")
+                report_lines.append(f"    Achieved P(N):    {achieved:.4f}")
+                report_lines.append(f"    Discrepancy:      {discrepancy:+.4f} ({error_pct:.2f}% error)")
+            report_lines.append("")
         final_report_text = "\n".join(report_lines)
         param_json = json.dumps(current_config_dict(), indent=4)
 
-        return {
-            'df_prob': df_prob, 'heatmap_xyz_dfs': heatmap_xyz_dfs, 'df_yield': df_yield, 'df_history': df_history,
+        return {'df_prob': df_prob, 'heatmap_xyz_dfs': heatmap_xyz_dfs, 'df_yield': df_yield, 'df_history': df_history,
             'df_q_hist': df_q_hist, 'final_report_text': final_report_text, 'param_json': param_json, }
 
     def _build_data_export_zip() -> bytes:
@@ -779,6 +900,14 @@ def main_page():
         engine_colors_snapshot = [sp['color'] for sp in species_list]
         engine_ratios = [sp['ratio'] for sp in species_list]
         engine_targets = {(p['sp1_name'], p['sp2_name']): p['target'] for p in target_qs if not p.get('advanced')}
+        
+        engine_distribution_targets = {}
+        for d in distribution_targets_list:
+            per_n_list = [None] * NUM_N_BINS
+            for n_val, target_p in d['per_n'].items():
+                per_n_list[n_val] = target_p
+            engine_distribution_targets[d['species_name']] = per_n_list
+
         engine_advanced_targets = {}
         for p in target_qs:
             if p.get('advanced'):
@@ -801,7 +930,7 @@ def main_page():
                 initial_temp=init_temp_input.value,
                 final_temp=final_temp_input.value,
                 advanced_target_Qs=engine_advanced_targets,
-            )
+                distribution_targets=engine_distribution_targets,)
             compute_time = time.perf_counter() - start_time
 
             last_run.clear()
@@ -817,6 +946,8 @@ def main_page():
                 'compute_time': compute_time,
                 'n': int(n_input.value),
                 'iterations': int(iter_input.value),
+                'engine_distribution_targets': engine_distribution_targets,
+                'dist_sim_stats': raw_data[14],
             })
 
             status_label.text = 'Generating plots...'

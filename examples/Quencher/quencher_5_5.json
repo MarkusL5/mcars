@@ -1,0 +1,34 @@
+{
+    "grid_size_n": 1000,
+    "dot_size": 0.64,
+    "radius": 2.5,
+    "iterations": 50000000,
+    "initial_temp": 4e-08,
+    "final_temp": 4e-14,
+    "species": [
+        {
+            "name": "Background",
+            "color": "#D3D3D3",
+            "ratio": 0.93
+        },
+        {
+            "name": "Quencher",
+            "color": "#e00303",
+            "ratio": 0.035
+        },
+        {
+            "name": "iso-Quencher",
+            "color": "#e00304",
+            "ratio": 0.035
+        }
+    ],
+    "targets": [
+        {
+            "sp1_name": "Quencher",
+            "sp2_name": "iso-Quencher",
+            "advanced": false,
+            "target": 1.7
+        }
+    ],
+    "distribution_targets": []
+}

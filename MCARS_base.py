@@ -13,6 +13,8 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from MCARS_advanced import (init_advanced_bins, remove_advanced_contribution, add_advanced_contribution, calc_advanced_loss, calc_advanced_achieved, NUM_N_BINS, UNSET)
 
+from MCARS_distribution import (init_distribution_bins, remove_distribution_contribution, add_distribution_contribution, calc_distribution_loss, calc_distribution_achieved,)
+
 @njit(cache=True)
 def calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_advanced, X):
     loss = 0.0  # Total loss 0 at the beginning
@@ -39,7 +41,8 @@ def calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_adva
 
 
 @njit(cache=True)
-def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, temp, cooling, num_colors, is_advanced, adv_targets):
+def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, temp, cooling, num_colors, is_advanced, adv_targets, has_dist_target, dist_targets, seed_value):
+    random.seed(seed_value) # ensures a random outcome of the simulation
     # Total counts
     count_acc_good = 0
     count_acc_bad = 0
@@ -74,6 +77,8 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
     curr_loss, curr_qs = calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_advanced, X)  # Calculate Q from these lists (with the function above)
     adv_sum_A, adv_count_N = init_advanced_bins(spot_counts, pairs, is_advanced, num_pairs) # Advanced pairs get their own bins, tracked alongside of standard bins.
     curr_loss += calc_advanced_loss(adv_sum_A, adv_count_N, global_sums, pairs, adv_targets, is_advanced, num_pairs, X)
+    dist_count_N = init_distribution_bins(spot_counts, has_dist_target, num_colors) #Used when advanced probability distributions are used for a spcies
+    curr_loss += calc_distribution_loss(dist_count_N, dist_targets, has_dist_target, num_colors, X)
     
     # 2. Setup History
     log_interval = max(10000, iterations // 2000)
@@ -124,6 +129,7 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
         old_count_B = count_B.copy()
         old_adv_sum_A = adv_sum_A.copy()
         old_adv_count_N = adv_count_N.copy()
+        old_dist_count_N = dist_count_N.copy()
 
         # 3. Gather all spots touched by p1 or p2
         idx = 0
@@ -149,6 +155,7 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
             if is_duplicate:
                 continue
             remove_advanced_contribution(adv_sum_A, adv_count_N, spot_counts, s_idx, pairs, is_advanced, num_pairs)
+            remove_distribution_contribution(dist_count_N, spot_counts, s_idx, has_dist_target, num_colors)
 
             for c in range(num_colors):
                 global_sums[c] -= spot_counts[s_idx, c]  # ... remove them from the list of counts
@@ -189,28 +196,27 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
                 if spot_counts[s_idx, cB] > 0:
                     count_B[j] += 1
                     sum_A_in_B[j] += spot_counts[s_idx, cA]
-            add_advanced_contribution(adv_sum_A, adv_count_N, spot_counts, s_idx, pairs, is_advanced, num_pairs)
+            add_advanced_contribution(adv_sum_A, adv_count_N, spot_counts, s_idx, pairs, is_advanced, num_pairs) # contribution of advanced Q pairs
+            add_distribution_contribution(dist_count_N, spot_counts, s_idx, has_dist_target, num_colors) # Contribution of P(N) dist
 
         new_loss, new_qs = calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_advanced, X)  # Calculate new loss
-        new_loss += calc_advanced_loss(adv_sum_A, adv_count_N, global_sums, pairs, adv_targets, is_advanced, num_pairs, X) # Also include advanced loss # Also nclude advanced loss
+        new_loss += calc_advanced_loss(adv_sum_A, adv_count_N, global_sums, pairs, adv_targets, is_advanced, num_pairs, X) # Also include advanced loss
+        new_loss += calc_distribution_loss(dist_count_N, dist_targets, has_dist_target, num_colors, X) # Add loss for P(N) dist
 
         # Metropolis-Hastings accept or reject
-        if new_loss < curr_loss:
-            # Accepted: Good Swap (Decreased Loss)
+        if new_loss < curr_loss: # Accepted: Good Swap (Decreased Loss)
             colors_int[p1] = c2
             colors_int[p2] = c1
             curr_loss = new_loss
             curr_qs = new_qs
             count_acc_good += 1
-        elif new_loss > curr_loss and math.exp(-(new_loss - curr_loss) / temp) > random.random():
-            # Accepted: Bad Swap (Thermal Jump)
+        elif new_loss > curr_loss and math.exp(-(new_loss - curr_loss) / temp) > random.random(): # Accepted: Bad Swap (Thermal Jump)
             colors_int[p1] = c2
             colors_int[p2] = c1
             curr_loss = new_loss
             curr_qs = new_qs
             count_acc_bad += 1
-        else:
-            # Rejected: Failed Metropolis
+        else: # Rejected: Failed Metropolis
             count_rejected += 1
             for i in range(p2s.shape[1]):  # same loop as in 5 but inverse
                 s_idx = p2s[p1, i]
@@ -228,6 +234,7 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
             count_B[:] = old_count_B
             adv_sum_A[:] = old_adv_sum_A
             adv_count_N[:] = old_adv_count_N
+            dist_count_N[:] = old_dist_count_N
 
         temp *= cooling  # apply cooling
 
@@ -235,9 +242,11 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
 
     return colors_int, spot_counts, history_steps[:log_idx], history_losses[:log_idx], history_temps[:log_idx], history_qs[:log_idx], history_swaps[:log_idx], swap_counts, history_adv_qs[:log_idx]
 
-def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iterations, initial_temp, final_temp, advanced_target_Qs=None):
+def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iterations, initial_temp, final_temp, advanced_target_Qs=None, distribution_targets=None):
     if advanced_target_Qs is None:
         advanced_target_Qs = {}
+    if distribution_targets is None:
+        distribution_targets = {}
     x, y = np.meshgrid(np.arange(n), np.arange(n))  # Define grid with NxN dimensions
     xx, yy = x.astype(float), y.astype(float)
     xx[::2] += 0.5
@@ -312,11 +321,23 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
 
     dynamic_cooling = (final_temp / initial_temp) ** (1.0 / iterations)
     num_colors = len(name_list)
+    
+    has_dist_target_arr = np.zeros(num_colors, dtype=np.bool_) # Function to call if a P(N) dist was used for an ion species
+    dist_targets_arr = np.full((num_colors, NUM_N_BINS), UNSET, dtype=np.float64) # list for dist targets
+    for name, per_n_targets in distribution_targets.items():
+        c = n2i[name]
+        has_dist_target_arr[c] = True
+        for n_val, target_p in enumerate(per_n_targets):
+            if target_p is not None:
+                dist_targets_arr[c, n_val] = float(target_p)
+
+    seed_value = random.randint(0, 2**31 - 1) # Gives a randomized value for the seed between 0 and the max number in 32 bit space
+    print(f"Using seed: {seed_value}")
 
     colors_int, spot_counts, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_counts, h_adv_qs = fast_anneal_loop(
         colors_int, spot_counts, p2s_arr, pairs_arr, targets_arr,
         iterations, initial_temp, dynamic_cooling, num_colors,
-        is_advanced_arr, adv_targets_arr)
+        is_advanced_arr, adv_targets_arr, has_dist_target_arr, dist_targets_arr, seed_value)
 
     swap_stats = {
         'accepted_good': int(swap_counts[0]),
@@ -346,8 +367,7 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
             'target_q': target, 'achieved_q': final_qs[i]
         })
         
-    # One entry per advanced pair: which N's were specified, and the
-    # target/achieved Q at each. Mirrors the sim_stats loop above.
+    # One entry per advanced pair: which N's were specified, and the target/achieved Q at each. Mirrors the sim_stats loop above
     adv_sim_stats = []
     num_standard = len(target_Qs)
     for offset, (nA, nB) in enumerate(advanced_target_Qs.keys()):
@@ -357,16 +377,31 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
             target_q = adv_targets_arr[i, n_val]
             if target_q != UNSET:
                 per_n.append({'N': n_val, 'target_q': target_q, 'achieved_q': final_adv_achieved[i, n_val]})
-        adv_sim_stats.append({'spA': nA, 'spB': nB, 'per_n': per_n})
+        adv_sim_stats.append({'spA': nA, 'spB': nB, 'per_n': per_n, 'standard_style_q': final_qs[i]})
+
+    final_dist_count_N = init_distribution_bins(spot_counts, has_dist_target_arr, num_colors)
+    final_dist_achieved = calc_distribution_achieved(final_dist_count_N, num_colors, X_actual)
+
+    dist_sim_stats = []
+    for name, per_n_targets in distribution_targets.items():
+        c = n2i[name]
+        per_n = []
+        for n_val in range(NUM_N_BINS):
+            target_p = dist_targets_arr[c, n_val]
+            if target_p != UNSET:
+                per_n.append({'N': n_val, 'target_p': target_p, 'achieved_p': final_dist_achieved[c, n_val]})
+        dist_sim_stats.append({'species': name, 'per_n': per_n})
         
-    return spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs
+    return spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats
 
 
 # Uncached math
-def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_background, target_Qs, heatmap_cmap='inferno', global_fontsize=12, advanced_target_Qs=None):
+def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_background, target_Qs, heatmap_cmap='inferno', global_fontsize=12, advanced_target_Qs=None, distribution_targets=None):
     if advanced_target_Qs is None:
         advanced_target_Qs = {}
-    spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs = raw_data  # Unpack the raw math from memory
+    if distribution_targets is None:
+        distribution_targets = {}
+    spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats = raw_data  # Unpack the raw math from memory
     total_probes = spot_counts.shape[0]
 
     plt.rcParams.update({'font.size': global_fontsize, 'figure.dpi': 250})
@@ -402,7 +437,7 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
             q_vals = np.zeros(np.sum(mask_B)) # Q=0
         local_qs[(nA, nB)] = (q_vals, mask_B) # Update local_qs with that value
 
-    # One mask per sopecified N ("B present exactly N times")
+    # One mask per specified N ("B present exactly N times")
     local_qs_advanced = {}
     for (nA, nB), per_n_targets in advanced_target_Qs.items():
         iA, iB = n2i[nA], n2i[nB]
@@ -423,6 +458,12 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
     for idx, color in enumerate(color_list):
         u, f = np.unique(spot_counts[:, idx], return_counts=True)
         ax_prob.plot(u, f / total_probes, marker='o', color=color, label=f"{name_list[idx]}")
+    for name, per_n_targets in distribution_targets.items():
+        idx = n2i[name]
+        target_ns = [n_val for n_val, p in enumerate(per_n_targets) if p is not None]
+        target_ps = [p for p in per_n_targets if p is not None]
+        if target_ns:
+            ax_prob.scatter(target_ns, target_ps, marker='x', color=color_list[idx], s=80, zorder=5, label=f"{name} target")
 
     ax_prob.set_yscale('log')
     ax_prob.set_xlabel("N")

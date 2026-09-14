@@ -1,0 +1,179 @@
+{
+    "grid_size_n": 2000,
+    "dot_size": 0.16,
+    "radius": 2.5,
+    "iterations": 4000000000,
+    "initial_temp": 1.0000000000000002e-08,
+    "final_temp": 1e-20,
+    "species": [
+        {
+            "name": "Background",
+            "color": "#D3D3D3",
+            "ratio": 0.0
+        },
+        {
+            "name": "Decane",
+            "color": "#4169e1",
+            "ratio": 0.07
+        },
+        {
+            "name": "Tetradecane",
+            "color": "#f33f3f",
+            "ratio": 0.09
+        },
+        {
+            "name": "Hexadecane",
+            "color": "#3cb371",
+            "ratio": 0.099
+        },
+        {
+            "name": "Au-Decane",
+            "color": "#4169e2",
+            "ratio": 0.18
+        },
+        {
+            "name": "Au-Tetradecane",
+            "color": "#f33f41",
+            "ratio": 0.18
+        },
+        {
+            "name": "Au-Hexadecane",
+            "color": "#3cb372",
+            "ratio": 0.18
+        },
+        {
+            "name": "Silicon",
+            "color": "#e4e4dc",
+            "ratio": 0.201
+        }
+    ],
+    "targets": [
+        {
+            "sp1_name": "Decane",
+            "sp2_name": "Au-Decane",
+            "advanced": false,
+            "target": 1.9
+        },
+        {
+            "sp1_name": "Tetradecane",
+            "sp2_name": "Au-Tetradecane",
+            "advanced": false,
+            "target": 1.9
+        },
+        {
+            "sp1_name": "Hexadecane",
+            "sp2_name": "Au-Hexadecane",
+            "advanced": false,
+            "target": 1.8
+        },
+        {
+            "sp1_name": "Silicon",
+            "sp2_name": "Decane",
+            "advanced": false,
+            "target": 0.3
+        },
+        {
+            "sp1_name": "Silicon",
+            "sp2_name": "Tetradecane",
+            "advanced": false,
+            "target": 0.5
+        },
+        {
+            "sp1_name": "Silicon",
+            "sp2_name": "Hexadecane",
+            "advanced": false,
+            "target": 0.6
+        },
+        {
+            "sp1_name": "Silicon",
+            "sp2_name": "Au-Decane",
+            "advanced": false,
+            "target": 0.2
+        },
+        {
+            "sp1_name": "Silicon",
+            "sp2_name": "Au-Tetradecane",
+            "advanced": false,
+            "target": 0.2
+        },
+        {
+            "sp1_name": "Silicon",
+            "sp2_name": "Au-Hexadecane",
+            "advanced": false,
+            "target": 0.2
+        },
+        {
+            "sp1_name": "Decane",
+            "sp2_name": "Tetradecane",
+            "advanced": false,
+            "target": 1.5
+        },
+        {
+            "sp1_name": "Decane",
+            "sp2_name": "Hexadecane",
+            "advanced": false,
+            "target": 1.7
+        },
+        {
+            "sp1_name": "Tetradecane",
+            "sp2_name": "Hexadecane",
+            "advanced": false,
+            "target": 1.6
+        },
+        {
+            "sp1_name": "Decane",
+            "sp2_name": "Au-Tetradecane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Decane",
+            "sp2_name": "Au-Hexadecane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Tetradecane",
+            "sp2_name": "Au-Hexadecane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Tetradecane",
+            "sp2_name": "Au-Decane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Hexadecane",
+            "sp2_name": "Au-Decane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Hexadecane",
+            "sp2_name": "Au-Tetradecane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Au-Decane",
+            "sp2_name": "Au-Tetradecane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Au-Decane",
+            "sp2_name": "Au-Hexadecane",
+            "advanced": false,
+            "target": 0.1
+        },
+        {
+            "sp1_name": "Au-Tetradecane",
+            "sp2_name": "Au-Hexadecane",
+            "advanced": false,
+            "target": 0.1
+        }
+    ],
+    "distribution_targets": []
+}

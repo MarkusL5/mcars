@@ -1,0 +1,29 @@
+{
+    "grid_size_n": 500,
+    "dot_size": 2.56,
+    "radius": 2.5,
+    "iterations": 5000000,
+    "initial_temp": 1.6e-07,
+    "final_temp": 1.6e-13,
+    "species": [
+        {
+            "name": "Background",
+            "color": "#D3D3D3",
+            "ratio": 0.85
+        },
+        {
+            "name": "C",
+            "color": "#43A047",
+            "ratio": 0.15
+        }
+    ],
+    "targets": [
+        {
+            "sp1_name": "C",
+            "sp2_name": "Background",
+            "advanced": false,
+            "target": 1.0
+        }
+    ],
+    "distribution_targets": []
+}

@@ -1,0 +1,49 @@
+{
+    "grid_size_n": 1000,
+    "dot_size": 0.64,
+    "radius": 2.5,
+    "iterations": 80000000,
+    "initial_temp": 4e-08,
+    "final_temp": 4e-14,
+    "species": [
+        {
+            "name": "Background",
+            "color": "#D3D3D3",
+            "ratio": 0.709
+        },
+        {
+            "name": "PAG+",
+            "color": "#1086e0",
+            "ratio": 0.11
+        },
+        {
+            "name": "PAG-",
+            "color": "#da0d16",
+            "ratio": 0.11
+        },
+        {
+            "name": "iso-PAG+",
+            "color": "#078bf0",
+            "ratio": 0.039
+        },
+        {
+            "name": "iso-PAG-",
+            "color": "#d40d0d",
+            "ratio": 0.032
+        }
+    ],
+    "targets": [
+        {
+            "sp1_name": "PAG+",
+            "sp2_name": "iso-PAG+",
+            "advanced": false,
+            "target": 2.5
+        },
+        {
+            "sp1_name": "PAG-",
+            "sp2_name": "iso-PAG-",
+            "advanced": false,
+            "target": 1.1
+        }
+    ]
+}

@@ -1,0 +1,44 @@
+{
+    "grid_size_n": 500,
+    "dot_size": 2.56,
+    "radius": 2.5,
+    "iterations": 9000000,
+    "initial_temp": 1.6e-07,
+    "final_temp": 1.6e-13,
+    "species": [
+        {
+            "name": "Background",
+            "color": "#D3D3D3",
+            "ratio": 0.85
+        },
+        {
+            "name": "C",
+            "color": "#43A047",
+            "ratio": 0.15
+        }
+    ],
+    "targets": [
+        {
+            "sp1_name": "C",
+            "sp2_name": "Background",
+            "advanced": false,
+            "target": 1.0
+        }
+    ],
+    "distribution_targets": [
+        {
+            "species_name": "C",
+            "per_n": {
+                "0": 0.28,
+                "1": 0.12,
+                "2": 0.09,
+                "3": 0.07,
+                "4": 0.08,
+                "5": 0.12,
+                "6": 0.14,
+                "7": 0.07,
+                "8": 0.03
+            }
+        }
+    ]
+}
