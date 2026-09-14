@@ -6,6 +6,7 @@ import time
 import socket
 import zipfile
 import base64
+import argparse
 import numpy as np
 import pandas as pd
 from nicegui import ui, run
@@ -968,15 +969,35 @@ def main_page():
 
 # Prevents the multithread to start another run after finishing
 # Starts with port 8080 and searches for another port if 8080 is not free
+def is_port_free(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(('', port))
+            return True
+        except OSError:
+            return False
+            
 def find_free_port(preferred=8080, search_range=100):
     for port in range(preferred, preferred + search_range):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            try:
-                s.bind(('', port))
-                return port
-            except OSError:
-                continue  # something else is already using this one — try the next
+        if is_port_free(port):
+            return port
     raise RuntimeError(f"Could not find a free port between {preferred} and {preferred + search_range}")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description='MCARS — Monte Carlo Annealing for the Reconstruction of Surfaces')
+    parser.add_argument('--port', type=int, default=None, help='Use this exact port. If not given, automatically finds a free port starting from 8080')
+    args = parser.parse_args()
+
+    if args.port is not None:
+        if not is_port_free(args.port):
+            raise RuntimeError(f"Port {args.port} is already in use — choose a different one, or omit --port to auto-select a free one.")
+        port = args.port
+        print(f"Starting MCARS on the requested port {port} — open http://localhost:{port} in your browser.")
+    else:
+        port = find_free_port()
+        print(f"Starting MCARS on port {port} — open http://localhost:{port} in your browser.")
+
+    ui.run(title='MCARS', reload=False, port=port, show=False, reconnect_timeout=300000)
 
 if __name__ == "__main__":
     port = find_free_port()
