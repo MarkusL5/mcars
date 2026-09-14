@@ -1,6 +1,15 @@
 # Monte Carlo Annealing for the Reconstruction of Surfaces
 ### Dr. Markus Langner, University of Mississippi
 _____________________________
+### 0 Installation
+Download the entire content of the folder  
+Open anaconda prompt  
+Move to the folder containing MCARS
+Create a dedicated environment: `conda create -n mcars python=3.11`  
+Start the mcars environment: `conda activate mcars`  
+Install the required software in this environment: `pip install -r requirements.txt `  
+Start MCARS; `python main.py`
+
 ### 1 Mathematical background
 This work aims to bridge the gap from NP-SIMS to publication ready images, visualizing the yields and correlation coefficients. The algorithm treats the surface as a thermodynamic system, which undergoes annealing steps, to approach a surface that fits the experimental data. The main metric describing the success of the algorithm is the loss, E, describing the discrepancy between experimental and simulated Q values for each individual ion pair, m.
 
@@ -23,9 +32,14 @@ Below, the user can define if the output files should be in PDF or in PNG. PDF i
 
 <img width="790" height="372" alt="image" src="https://github.com/user-attachments/assets/43b0d2e0-74cf-46bd-994f-580c0180a755" />
 
-The Species manager handles all the species in the simulation. The textbox accepts markdown math notation for easier descriptions of chemical compounds. The ratio of each species describes how many lattice sites will be of this species and color. The colorpicker allows easy choice for representative colors for each species. The colors for several species can be identical, however, the name has to be unique. The background ratio can be auto-calculated so that the ratio = 1, by pressing the "Auto-Calc Background Ratio" button. The ratio of species can mathematically be larger than 1, but the auto-calc background ratio button will only work if the ratios of all remaining species is less than or equal to 1. Species in the species manager can be deleted by pressing the red X on the right side of the species. Colors can be changed after a simulation, to change colors in the surface map retroactively. However, names cannot be changed after a simulation is complete, because it interferes with the ion pairs, explained later.
+The Species manager handles all the species in the simulation. The textbox accepts markdown math notation for easier descriptions of chemical compounds. The ratio of each species describes how many lattice sites will be of this species and color. The colorpicker allows easy choice for representative colors for each species. The colors for several species can be identical, however, the name has to be unique. The background ratio can be auto-calculated so that the ratio = 1, by pressing the "Auto-Calc Background Ratio" button. The ratio of species can mathematically be larger than 1, but the auto-calc background ratio button will only work if the ratios of all remaining species is less than or equal to 1. Species in the species manager can be deleted by pressing the red X on the right side of the species. Colors can be changed after a simulation, to change colors in the surface map retroactively. However, names cannot be changed after a simulation is complete, because it interferes with the ion pairs, explained later. 
 
 <img width="790" height="847" alt="image" src="https://github.com/user-attachments/assets/4797729b-704f-4ab1-9e2f-372feba37897" />
+
+It is possible to input a complete probability distribution for any species in the species manager under "Target Probability Distributions". Select a species from the dropdown menu and enter up to 16 individual probabilities of detecting any number of this ion in a neighborhood. The chi-squared error for each individual probability is then added to the loss function and affects it as much as a Q value.
+
+<img width="593" height="565" alt="image" src="https://github.com/user-attachments/assets/ab1cbf8b-35bf-4e14-9242-8df5ea11dfa3" />
+
 
 Correlation coefficients are set via the dropdown menu below the species manager. Available species are taken from the species manager, including background. Active ion pairs for correlation coefficients are depicted and can be deleted with the red X on the right. It is now possible to set a Q value for a specific number of detected B, by enabling advanced Q tracking. The number, N, of detected B (the ion in the right dropdown menu) is then set together with the Q value. The + sign adds this to the list of advanced Q values. As soon as all Q values for all N is set, the "Add Pair" button adds all of those to the active Q values list.
 
