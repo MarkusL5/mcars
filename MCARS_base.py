@@ -12,7 +12,6 @@ import matplotlib.colors as mcolors
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from MCARS_advanced import (init_advanced_bins, remove_advanced_contribution, add_advanced_contribution, calc_advanced_loss, calc_advanced_achieved, NUM_N_BINS, UNSET)
-
 from MCARS_distribution import (init_distribution_bins, remove_distribution_contribution, add_distribution_contribution, calc_distribution_loss, calc_distribution_achieved,)
 
 @njit(cache=True)
@@ -39,6 +38,140 @@ def calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_adva
 
     return loss, q_vals
 
+@njit(cache=True) #Performs a few swaps and measures the extend of delta loss to calculate the annealing steps from that
+def sample_delta_loss(colors_int, spot_counts, p2s, pairs, targets, num_colors, is_advanced, adv_targets, has_dist_target, dist_targets, num_samples, seed_value):
+    random.seed(seed_value) # Takes the random seed
+    total_points = len(colors_int)
+    X = spot_counts.shape[0] # X is the length of the matrix and thus the total number of lattice sites
+    num_pairs = len(pairs)
+
+    global_sums = np.zeros(num_colors, dtype=np.float64)
+    sum_A_in_B = np.zeros(num_pairs, dtype=np.float64)
+    count_B = np.zeros(num_pairs, dtype=np.int32)
+
+    for s in range(X): # calculate loss after a random swap like a normal step would do as well
+        for c in range(num_colors):
+            global_sums[c] += spot_counts[s, c]
+        for i in range(num_pairs):
+            cA = pairs[i, 0]
+            cB = pairs[i, 1]
+            if spot_counts[s, cB] > 0:
+                count_B[i] += 1
+                sum_A_in_B[i] += spot_counts[s, cA]
+
+    curr_loss, _ = calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_advanced, X)
+    adv_sum_A, adv_count_N = init_advanced_bins(spot_counts, pairs, is_advanced, num_pairs)
+    curr_loss += calc_advanced_loss(adv_sum_A, adv_count_N, global_sums, pairs, adv_targets, is_advanced, num_pairs, X)
+    dist_count_N = init_distribution_bins(spot_counts, has_dist_target, num_colors)
+    curr_loss += calc_distribution_loss(dist_count_N, dist_targets, has_dist_target, num_colors, X)
+
+    deltas = np.zeros(num_samples, dtype=np.float64)
+    affected_spots = np.empty(p2s.shape[1] * 2, dtype=np.int32)
+    collected = 0
+
+    while collected < num_samples: # num_samples is 2000 by default, and thus 2000 test swaps are done
+        p1 = random.randint(0, total_points - 1)
+        p2 = random.randint(0, total_points - 1)
+        c1 = colors_int[p1]
+        c2 = colors_int[p2]
+        if c1 == c2:
+            continue  # skips steps where species are identical and doesn't count it either. 2000 steps means 2000 real steps
+
+        idx = 0
+        for i in range(p2s.shape[1]):
+            s_idx1 = p2s[p1, i]
+            if s_idx1 != -1:
+                affected_spots[idx] = s_idx1
+                idx += 1
+            s_idx2 = p2s[p2, i]
+            if s_idx2 != -1:
+                affected_spots[idx] = s_idx2
+                idx += 1
+        num_affected = idx
+
+        for i in range(num_affected):
+            s_idx = affected_spots[i]
+            is_duplicate = False
+            for k in range(i):
+                if affected_spots[k] == s_idx:
+                    is_duplicate = True
+                    break
+            if is_duplicate:
+                continue
+            remove_advanced_contribution(adv_sum_A, adv_count_N, spot_counts, s_idx, pairs, is_advanced, num_pairs)
+            remove_distribution_contribution(dist_count_N, spot_counts, s_idx, has_dist_target, num_colors)
+            for c in range(num_colors):
+                global_sums[c] -= spot_counts[s_idx, c]
+            for j in range(num_pairs):
+                cA = pairs[j, 0]
+                cB = pairs[j, 1]
+                if spot_counts[s_idx, cB] > 0:
+                    count_B[j] -= 1
+                    sum_A_in_B[j] -= spot_counts[s_idx, cA]
+
+        for i in range(p2s.shape[1]):
+            s_idx = p2s[p1, i]
+            if s_idx != -1:
+                spot_counts[s_idx, c1] -= 1
+                spot_counts[s_idx, c2] += 1
+            s_idx = p2s[p2, i]
+            if s_idx != -1:
+                spot_counts[s_idx, c2] -= 1
+                spot_counts[s_idx, c1] += 1
+
+        for i in range(num_affected):
+            s_idx = affected_spots[i]
+            is_duplicate = False
+            for k in range(i):
+                if affected_spots[k] == s_idx:
+                    is_duplicate = True
+                    break
+            if is_duplicate:
+                continue
+            for c in range(num_colors):
+                global_sums[c] += spot_counts[s_idx, c]
+            for j in range(num_pairs):
+                cA = pairs[j, 0]
+                cB = pairs[j, 1]
+                if spot_counts[s_idx, cB] > 0:
+                    count_B[j] += 1
+                    sum_A_in_B[j] += spot_counts[s_idx, cA]
+            add_advanced_contribution(adv_sum_A, adv_count_N, spot_counts, s_idx, pairs, is_advanced, num_pairs)
+            add_distribution_contribution(dist_count_N, spot_counts, s_idx, has_dist_target, num_colors)
+
+        new_loss, _ = calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_advanced, X)
+        new_loss += calc_advanced_loss(adv_sum_A, adv_count_N, global_sums, pairs, adv_targets, is_advanced, num_pairs, X)
+        new_loss += calc_distribution_loss(dist_count_N, dist_targets, has_dist_target, num_colors, X)
+
+        deltas[collected] = new_loss - curr_loss
+        collected += 1
+
+        for i in range(p2s.shape[1]):
+            s_idx = p2s[p1, i]
+            if s_idx != -1:
+                spot_counts[s_idx, c1] += 1
+                spot_counts[s_idx, c2] -= 1
+            s_idx = p2s[p2, i]
+            if s_idx != -1:
+                spot_counts[s_idx, c2] += 1
+                spot_counts[s_idx, c1] -= 1
+        global_sums[:] -= (spot_counts[0, 0] * 0)  # no-op line removed below — see note
+        adv_sum_A, adv_count_N = init_advanced_bins(spot_counts, pairs, is_advanced, num_pairs)
+        dist_count_N = init_distribution_bins(spot_counts, has_dist_target, num_colors)
+        global_sums = np.zeros(num_colors, dtype=np.float64)
+        sum_A_in_B = np.zeros(num_pairs, dtype=np.float64)
+        count_B = np.zeros(num_pairs, dtype=np.int32)
+        for s in range(X):
+            for c in range(num_colors):
+                global_sums[c] += spot_counts[s, c]
+            for i in range(num_pairs):
+                cA = pairs[i, 0]
+                cB = pairs[i, 1]
+                if spot_counts[s, cB] > 0:
+                    count_B[i] += 1
+                    sum_A_in_B[i] += spot_counts[s, cA]
+
+    return deltas
 
 @njit(cache=True)
 def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, temp, cooling, num_colors, is_advanced, adv_targets, has_dist_target, dist_targets, seed_value):
@@ -242,15 +375,11 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
 
     return colors_int, spot_counts, history_steps[:log_idx], history_losses[:log_idx], history_temps[:log_idx], history_qs[:log_idx], history_swaps[:log_idx], swap_counts, history_adv_qs[:log_idx]
 
-def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iterations, initial_temp, final_temp, advanced_target_Qs=None, distribution_targets=None):
-    if advanced_target_Qs is None:
-        advanced_target_Qs = {}
-    if distribution_targets is None:
-        distribution_targets = {}
-    x, y = np.meshgrid(np.arange(n), np.arange(n))  # Define grid with NxN dimensions
+def build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets):
+    x, y = np.meshgrid(np.arange(n), np.arange(n))
     xx, yy = x.astype(float), y.astype(float)
     xx[::2] += 0.5
-    yy *= np.sqrt(3) / 2  # shift every other row by half a diameter
+    yy *= np.sqrt(3) / 2
     coords = np.column_stack((xx.flatten(), yy.flatten()))
     total_points = len(coords)
 
@@ -266,18 +395,13 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
     for i, count in enumerate(counts):
         colors_int[cursor:cursor + count] = i
         cursor += count
-        
     np.random.shuffle(colors_int)
 
-    # Periodic Boundary Conditions
     box_width = float(n)
     box_height = float(n * (np.sqrt(3) / 2))
     tree = cKDTree(coords, boxsize=[box_width, box_height])
-
-    spot_centers = coords
     X_actual = total_points
-
-    spots = tree.query_ball_point(spot_centers, r=radius)
+    spots = tree.query_ball_point(coords, r=radius)
 
     spot_counts = np.zeros((X_actual, len(name_list)), dtype=np.int32)
     point_to_spots_list = [[] for _ in range(total_points)]
@@ -292,11 +416,7 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
         for j, val in enumerate(lst):
             p2s_arr[i, j] = val
 
-    pairs_list = []
-    targets_list = []
-    is_advanced_list = []
-    adv_targets_list = []
-
+    pairs_list, targets_list, is_advanced_list, adv_targets_list = [], [], [], []
     for (nA, nB), target in target_Qs.items():
         pairs_list.append([n2i[nA], n2i[nB]])
         targets_list.append(target)
@@ -313,23 +433,50 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
                 row[n_val] = float(target_q)
         adv_targets_list.append(row)
 
-    pairs_arr = np.array(pairs_list, dtype=np.int32)
-    targets_arr = np.array(targets_list, dtype=np.float64)
-    is_advanced_arr = np.array(is_advanced_list, dtype=np.bool_)
-    adv_targets_arr = np.array(adv_targets_list, dtype=np.float64)
-    num_pairs = len(pairs_list)
-
-    dynamic_cooling = (final_temp / initial_temp) ** (1.0 / iterations)
     num_colors = len(name_list)
-    
-    has_dist_target_arr = np.zeros(num_colors, dtype=np.bool_) # Function to call if a P(N) dist was used for an ion species
-    dist_targets_arr = np.full((num_colors, NUM_N_BINS), UNSET, dtype=np.float64) # list for dist targets
+    has_dist_target_arr = np.zeros(num_colors, dtype=np.bool_)
+    dist_targets_arr = np.full((num_colors, NUM_N_BINS), UNSET, dtype=np.float64)
     for name, per_n_targets in distribution_targets.items():
         c = n2i[name]
         has_dist_target_arr[c] = True
         for n_val, target_p in enumerate(per_n_targets):
             if target_p is not None:
                 dist_targets_arr[c, n_val] = float(target_p)
+
+    return {
+        'coords': coords, 'spot_centers': coords, 'colors_int': colors_int,
+        'spot_counts': spot_counts, 'p2s_arr': p2s_arr,
+        'pairs_arr': np.array(pairs_list, dtype=np.int32),
+        'targets_arr': np.array(targets_list, dtype=np.float64),
+        'is_advanced_arr': np.array(is_advanced_list, dtype=np.bool_),
+        'adv_targets_arr': np.array(adv_targets_list, dtype=np.float64),
+        'has_dist_target_arr': has_dist_target_arr, 'dist_targets_arr': dist_targets_arr,
+        'num_colors': num_colors, 'num_pairs': len(pairs_list), 'X_actual': X_actual,
+    }
+    
+def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iterations, initial_temp, final_temp, advanced_target_Qs=None, distribution_targets=None):
+    if advanced_target_Qs is None:
+        advanced_target_Qs = {}
+    if distribution_targets is None:
+        distribution_targets = {}
+    setup = build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets)
+    coords = setup['coords']
+    spot_centers = setup['spot_centers']
+    colors_int = setup['colors_int']
+    spot_counts = setup['spot_counts']
+    p2s_arr = setup['p2s_arr']
+    pairs_arr = setup['pairs_arr']
+    targets_arr = setup['targets_arr']
+    is_advanced_arr = setup['is_advanced_arr']
+    adv_targets_arr = setup['adv_targets_arr']
+    has_dist_target_arr = setup['has_dist_target_arr']
+    dist_targets_arr = setup['dist_targets_arr']
+    num_colors = setup['num_colors']
+    num_pairs = setup['num_pairs']
+    X_actual = setup['X_actual']
+
+    n2i = {name: i for i, name in enumerate(name_list)}  # still needed below, for sim_stats etc.
+    dynamic_cooling = (final_temp / initial_temp) ** (1.0 / iterations)
 
     seed_value = random.randint(0, 2**31 - 1) # Gives a randomized value for the seed between 0 and the max number in 32 bit space
     print(f"Using seed: {seed_value}")
@@ -394,6 +541,31 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
         
     return spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats
 
+def estimate_temperature_range(n, name_list, ratios, radius, target_Qs, advanced_target_Qs=None, distribution_targets=None, num_samples=2000): #Does actual swaps which are rolled back afterwards, to set the T scale
+    if advanced_target_Qs is None:
+        advanced_target_Qs = {}
+    if distribution_targets is None:
+        distribution_targets = {}
+
+    setup = build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets)
+    seed_value = random.randint(0, 2**31 - 1)
+
+    deltas = sample_delta_loss(
+        setup['colors_int'], setup['spot_counts'], setup['p2s_arr'], setup['pairs_arr'], setup['targets_arr'],
+        setup['num_colors'], setup['is_advanced_arr'], setup['adv_targets_arr'],
+        setup['has_dist_target_arr'], setup['dist_targets_arr'], num_samples, seed_value,)
+
+    uphill = deltas[deltas > 0]
+    if len(uphill) == 0:
+        uphill = np.abs(deltas[deltas != 0])  # Very sparse setups may have no uphill samples, this leads to the error
+    if len(uphill) == 0:
+        raise RuntimeError("Every sampled swap had zero effect on the loss — check that species ratios and targets actually produce distinguishable swaps.")
+
+    typical_scale = np.median(uphill)
+    initial_temp = typical_scale * 10.0  # Gives 90% probability at the first step
+    final_temp = initial_temp * 1e-6     # Makes swaps at the end of the simulation practically impossible. 
+
+    return initial_temp, final_temp
 
 # Uncached math
 def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_background, target_Qs, heatmap_cmap='inferno', global_fontsize=12, advanced_target_Qs=None, distribution_targets=None):

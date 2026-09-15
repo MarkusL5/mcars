@@ -13,7 +13,7 @@ from nicegui import ui, run
 import matplotlib.pyplot as plt
 import plotly.graph_objects as go
 
-from MCARS_base import run_mcars_math, generate_mcars_plots
+from MCARS_base import run_mcars_math, generate_mcars_plots, estimate_temperature_range
 from MCARS_advanced import NUM_N_BINS, MAX_N
 
 version_number = '3.2'
@@ -73,8 +73,7 @@ def _build_qdist_plotly_figure(local_qs, local_qs_advanced, color_list, name_lis
         probabilities = counts / len(q_vals)
         fig.add_trace(go.Scatter(
             x=edges[:-1], y=probabilities, mode='lines', name=label,
-            line=dict(shape='hv', color=color),
-        ))
+            line=dict(shape='hv', color=color),))
 
     for (nA, nB), (q_vals, mask_B) in local_qs.items():
         add_trace(q_vals, f"Q({nA}|{nB})", color_list[n2i[nA]], dashed=False)
@@ -84,8 +83,7 @@ def _build_qdist_plotly_figure(local_qs, local_qs_advanced, color_list, name_lis
 
     fig.update_layout(
         xaxis_title='Local Q Value', yaxis_title='Probability',
-        margin=dict(l=40, r=20, t=20, b=40), template='plotly_dark',
-    )
+        margin=dict(l=40, r=20, t=20, b=40), template='plotly_dark',)
     return fig
 
 def make_color_patch(initial_color: str, on_pick=None):
@@ -153,8 +151,7 @@ def main_page():
                         species_list.append({
                             'name': sp.get('name', 'Unnamed'),
                             'color': sp.get('color', '#56B4E9'),
-                            'ratio': sp.get('ratio', 1.0),
-                        })
+                            'ratio': sp.get('ratio', 1.0),})
                     if not species_list:
                         species_list.append({'name': 'Background', 'color': '#D3D3D3', 'ratio': 1.0})
             
@@ -500,7 +497,45 @@ def main_page():
                 with ui.column().classes('w-full gap-1'):
                     ui.label('Final Temperature').classes('text-sm')
                     final_temp_input = styled(ui.number(value=4e-14, format='%.2e')).classes('w-full')
+                async def auto_detect_temp_range():
+                    if not target_qs:
+                        ui.notify('Add at least one target Q pair first.', type='warning')
+                        return
 
+                    status_label.text = 'Calibrating temperature range...'
+
+                    engine_names_cal = [sp['name'] for sp in species_list]
+                    engine_ratios_cal = [sp['ratio'] for sp in species_list]
+                    engine_targets_cal = {(p['sp1_name'], p['sp2_name']): p['target'] for p in target_qs if not p.get('advanced')}
+                    engine_advanced_cal = {}
+                    for p in target_qs:
+                        if p.get('advanced'):
+                            per_n_list = [None] * NUM_N_BINS
+                            for n_val, target_q in p['per_n'].items():
+                                per_n_list[n_val] = target_q
+                            engine_advanced_cal[(p['sp1_name'], p['sp2_name'])] = per_n_list
+                    engine_dist_cal = {}
+                    for d in distribution_targets_list:
+                        per_n_list = [None] * NUM_N_BINS
+                        for n_val, target_p in d['per_n'].items():
+                            per_n_list[n_val] = target_p
+                        engine_dist_cal[d['species_name']] = per_n_list
+
+                    try:
+                        new_initial, new_final = await run.cpu_bound(
+                            estimate_temperature_range,
+                            n=int(n_input.value), name_list=engine_names_cal, ratios=engine_ratios_cal, radius=radius_input.value,
+                            target_Qs=engine_targets_cal, advanced_target_Qs=engine_advanced_cal,
+                            distribution_targets=engine_dist_cal,)
+                        init_temp_input.set_value(new_initial)
+                        final_temp_input.set_value(new_final)
+                        ui.notify(f'Calibrated: initial={new_initial:.2e}, final={new_final:.2e}', type='positive')
+                        status_label.text = 'Done.'
+                    except Exception as e:
+                        ui.notify(f'Calibration failed: {e}', type='negative')
+                        status_label.text = 'Error — see notification.'
+
+                ui.button('Auto-Detect Temperature Range', on_click=auto_detect_temp_range, color=None).classes('w-full mt-1').props('outline').style(f'border-radius: {RADIUS_BUTTONS};')
                 def current_config_dict():
                     return {
                         "grid_size_n": int(n_input.value),
@@ -997,9 +1032,4 @@ if __name__ == "__main__":
         port = find_free_port()
         print(f"Starting MCARS on port {port} — open http://localhost:{port} in your browser.")
 
-    ui.run(title='MCARS', reload=False, port=port, show=False, reconnect_timeout=300000)
-
-if __name__ == "__main__":
-    port = find_free_port()
-    print(f"Starting MCARS on port {port} — open http://localhost:{port} in your browser.")
     ui.run(title='MCARS', reload=False, port=port, show=False, reconnect_timeout=300000)

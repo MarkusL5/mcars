@@ -5,7 +5,6 @@ from MCARS_advanced import MAX_N, NUM_N_BINS, UNSET
 
 CHI_SQUARED_FLOOR = 1e-9 # Error for Q=0 cases to avoid divison by 0
 
-
 @njit(cache=True)
 def init_distribution_bins(spot_counts, has_dist_target, num_colors): # Check for the initial distribution
     X = spot_counts.shape[0]
@@ -29,7 +28,7 @@ def remove_distribution_contribution(dist_count_N, spot_counts, s_idx, has_dist_
 
 
 @njit(cache=True)
-def add_distribution_contribution(dist_count_N, spot_counts, s_idx, has_dist_target, num_colors): #recalculates species in each affected neighborhood
+def add_distribution_contribution(dist_count_N, spot_counts, s_idx, has_dist_target, num_colors): #recalculates species in each affected neighborhood after a swap
     for c in range(num_colors):
         if has_dist_target[c]:
             n_here = spot_counts[s_idx, c]
@@ -56,7 +55,7 @@ def calc_distribution_loss(dist_count_N, dist_targets, has_dist_target, num_colo
 
 
 @njit(cache=True)
-def calc_distribution_achieved(dist_count_N, num_colors, X): #Much slower version of calc_distribution_loss, only ran once at the end to get exact values
+def calc_distribution_achieved(dist_count_N, num_colors, X): # Much slower version of calc_distribution_loss, only ran once at the end to get exact values
     achieved = np.zeros((num_colors, NUM_N_BINS), dtype=np.float64)
     for c in range(num_colors):
         for n in range(NUM_N_BINS):
