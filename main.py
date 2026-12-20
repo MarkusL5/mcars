@@ -182,6 +182,7 @@ def main_page():
                         init_temp_input.set_value(params['initial_temp'])
                     if 'final_temp' in params:
                         final_temp_input.set_value(params['final_temp'])
+                    seed_input.set_value(params.get('seed'))  # Blank (None) means a new random seed for every run
             
                     render_species()
                     render_pairs()
@@ -497,6 +498,9 @@ def main_page():
                 with ui.column().classes('w-full gap-1'):
                     ui.label('Final Temperature').classes('text-sm')
                     final_temp_input = styled(ui.number(value=4e-14, format='%.2e')).classes('w-full')
+                with ui.column().classes('w-full gap-1'):
+                    ui.label('Random Seed (leave blank for a new random seed)').classes('text-sm')
+                    seed_input = styled(ui.number(value=None, min=0, max=2**31 - 1, step=1, format='%d')).classes('w-full')
                 async def auto_detect_temp_range():
                     if not target_qs:
                         ui.notify('Add at least one target Q pair first.', type='warning')
@@ -544,6 +548,7 @@ def main_page():
                         "iterations": int(iter_input.value),
                         "initial_temp": init_temp_input.value,
                         "final_temp": final_temp_input.value,
+                        "seed": int(seed_input.value) if seed_input.value is not None else None,
                         "species": species_list,
                         "targets": target_qs,
                         "distribution_targets": distribution_targets_list,}
@@ -657,6 +662,7 @@ def main_page():
                 _metric('Accepted (Thermal Jump)', f"{swap_stats['accepted_bad']:,}")
                 _metric('Rejected (Higher Loss)', f"{swap_stats['rejected']:,}")
                 _metric('Skipped (Identical Ions)', f"{swap_stats['skipped']:,}")
+                _metric('Random Seed', f"{last_run['seed']}")
 
         # Surface map
         surface_area.clear()
@@ -816,6 +822,7 @@ def main_page():
             "=============================",
             f"Total Simulation Time: {last_run['compute_time']:.2f} seconds",
             f"Total Iterations: {last_run['iterations']:,}",
+            f"Random Seed: {last_run['seed']}",
             f"Accepted Swaps (Lower Loss): {swap_stats['accepted_good']:,}",
             f"Accepted Swaps (Thermal Jump): {swap_stats['accepted_bad']:,}",
             f"Rejected Swaps: {swap_stats['rejected']:,}",
@@ -858,7 +865,9 @@ def main_page():
                 report_lines.append(f"    Discrepancy:      {discrepancy:+.4f} ({error_pct:.2f}% error)")
             report_lines.append("")
         final_report_text = "\n".join(report_lines)
-        param_json = json.dumps(current_config_dict(), indent=4)
+        config = current_config_dict()
+        config['seed'] = last_run['seed']  # Export the seed that was actually used, so the run can be reproduced
+        param_json = json.dumps(config, indent=4)
 
         return {'df_prob': df_prob, 'heatmap_xyz_dfs': heatmap_xyz_dfs, 'df_yield': df_yield, 'df_history': df_history,
             'df_q_hist': df_q_hist, 'final_report_text': final_report_text, 'param_json': param_json, }
@@ -926,6 +935,9 @@ def main_page():
         if not target_qs:
             ui.notify('Add at least one target Q pair first.', type='warning')
             return
+        if not n_input.value or int(n_input.value) % 2 != 0:
+            ui.notify('Grid size must be an even number (the hex lattice only wraps correctly with an even number of rows).', type='warning')
+            return
 
         run_button.disable()
         refresh_button.disable()
@@ -965,6 +977,7 @@ def main_page():
                 iterations=int(iter_input.value),
                 initial_temp=init_temp_input.value,
                 final_temp=final_temp_input.value,
+                seed=int(seed_input.value) if seed_input.value is not None else None,
                 advanced_target_Qs=engine_advanced_targets,
                 distribution_targets=engine_distribution_targets,)
             compute_time = time.perf_counter() - start_time
@@ -982,6 +995,7 @@ def main_page():
                 'compute_time': compute_time,
                 'n': int(n_input.value),
                 'iterations': int(iter_input.value),
+                'seed': raw_data[15],
                 'engine_distribution_targets': engine_distribution_targets,
                 'dist_sim_stats': raw_data[14],
             })

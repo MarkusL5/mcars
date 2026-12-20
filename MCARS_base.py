@@ -14,6 +14,10 @@ from mpl_toolkits.axes_grid1 import make_axes_locatable
 from MCARS_advanced import (init_advanced_bins, remove_advanced_contribution, add_advanced_contribution, calc_advanced_loss, calc_advanced_achieved, NUM_N_BINS, UNSET)
 from MCARS_distribution import (init_distribution_bins, remove_distribution_contribution, add_distribution_contribution, calc_distribution_loss, calc_distribution_achieved,)
 
+# Neighbor shells on the hex lattice sit at exact distances (1, sqrt(3), 2, ...). Floating-point rounding puts some of
+# them a hair outside an integer radius, so a small tolerance is added to make r=1 and r=2 include the full shell.
+NEIGHBOR_TOL = 1e-6
+
 @njit(cache=True)
 def calc_q_from_totals(global_sums, sum_A_in_B, count_B, pairs, targets, is_advanced, X):
     loss = 0.0  # Total loss 0 at the beginning
@@ -375,7 +379,10 @@ def fast_anneal_loop(colors_int, spot_counts, p2s, pairs, targets, iterations, t
 
     return colors_int, spot_counts, history_steps[:log_idx], history_losses[:log_idx], history_temps[:log_idx], history_qs[:log_idx], history_swaps[:log_idx], swap_counts, history_adv_qs[:log_idx]
 
-def build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets):
+def build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets, seed=None):
+    if n % 2 != 0:
+        # Every other row is shifted by half a site, so the periodic boundary only lines up when the number of rows is even
+        raise ValueError(f"Grid size must be an even number (got {n}); odd sizes break the periodic boundary of the hex lattice.")
     x, y = np.meshgrid(np.arange(n), np.arange(n))
     xx, yy = x.astype(float), y.astype(float)
     xx[::2] += 0.5
@@ -395,13 +402,13 @@ def build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_tar
     for i, count in enumerate(counts):
         colors_int[cursor:cursor + count] = i
         cursor += count
-    np.random.shuffle(colors_int)
+    np.random.default_rng(seed).shuffle(colors_int)  # Seeded so the starting surface is reproducible too
 
     box_width = float(n)
     box_height = float(n * (np.sqrt(3) / 2))
     tree = cKDTree(coords, boxsize=[box_width, box_height])
     X_actual = total_points
-    spots = tree.query_ball_point(coords, r=radius)
+    spots = tree.query_ball_point(coords, r=radius + NEIGHBOR_TOL)
 
     spot_counts = np.zeros((X_actual, len(name_list)), dtype=np.int32)
     point_to_spots_list = [[] for _ in range(total_points)]
@@ -454,12 +461,18 @@ def build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_tar
         'num_colors': num_colors, 'num_pairs': len(pairs_list), 'X_actual': X_actual,
     }
     
-def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iterations, initial_temp, final_temp, advanced_target_Qs=None, distribution_targets=None):
+def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iterations, initial_temp, final_temp, advanced_target_Qs=None, distribution_targets=None, seed=None):
     if advanced_target_Qs is None:
         advanced_target_Qs = {}
     if distribution_targets is None:
         distribution_targets = {}
-    setup = build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets)
+    if seed is None:
+        seed_value = random.randint(0, 2**31 - 1) # Gives a randomized value for the seed between 0 and the max number in 32 bit space
+    else:
+        seed_value = int(seed)  # A given seed reproduces a previous run exactly (same parameters, same seed)
+    print(f"Using seed: {seed_value}")
+
+    setup = build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets, seed=seed_value)
     coords = setup['coords']
     spot_centers = setup['spot_centers']
     colors_int = setup['colors_int']
@@ -477,9 +490,6 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
 
     n2i = {name: i for i, name in enumerate(name_list)}  # still needed below, for sim_stats etc.
     dynamic_cooling = (final_temp / initial_temp) ** (1.0 / iterations)
-
-    seed_value = random.randint(0, 2**31 - 1) # Gives a randomized value for the seed between 0 and the max number in 32 bit space
-    print(f"Using seed: {seed_value}")
 
     colors_int, spot_counts, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_counts, h_adv_qs = fast_anneal_loop(
         colors_int, spot_counts, p2s_arr, pairs_arr, targets_arr,
@@ -539,7 +549,7 @@ def run_mcars_math(n, name_list, use_background, ratios, radius, target_Qs, iter
                 per_n.append({'N': n_val, 'target_p': target_p, 'achieved_p': final_dist_achieved[c, n_val]})
         dist_sim_stats.append({'species': name, 'per_n': per_n})
         
-    return spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats
+    return spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats, seed_value
 
 def estimate_temperature_range(n, name_list, ratios, radius, target_Qs, advanced_target_Qs=None, distribution_targets=None, num_samples=2000): #Does actual swaps which are rolled back afterwards, to set the T scale
     if advanced_target_Qs is None:
@@ -547,8 +557,8 @@ def estimate_temperature_range(n, name_list, ratios, radius, target_Qs, advanced
     if distribution_targets is None:
         distribution_targets = {}
 
-    setup = build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets)
     seed_value = random.randint(0, 2**31 - 1)
+    setup = build_simulation_setup(n, name_list, ratios, radius, target_Qs, advanced_target_Qs, distribution_targets, seed=seed_value)
 
     deltas = sample_delta_loss(
         setup['colors_int'], setup['spot_counts'], setup['p2s_arr'], setup['pairs_arr'], setup['targets_arr'],
@@ -573,7 +583,7 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
         advanced_target_Qs = {}
     if distribution_targets is None:
         distribution_targets = {}
-    spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats = raw_data  # Unpack the raw math from memory
+    spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats = raw_data[:15]  # Unpack the raw math from memory (index 15 is the seed)
     total_probes = spot_counts.shape[0]
 
     plt.rcParams.update({'font.size': global_fontsize, 'figure.dpi': 250})
@@ -648,6 +658,7 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
     fig_loss, ax_loss = plt.subplots(figsize=(10, 6))
     ax_loss.plot(h_steps[::skip], h_losses[::skip], color='royalblue', linewidth=2, label="Total Loss")
     ax_loss.set_yscale('log')
+    ax_loss.set_xlabel("Annealing Step")
     ax_loss.set_ylabel("Total Loss", color='royalblue', weight='bold')
     ax_loss.tick_params(axis='y', labelcolor='royalblue')
 
@@ -751,15 +762,13 @@ def generate_mcars_plots(raw_data, n, dot_size, color_list, name_list, use_backg
         target_val = target_Qs[(nA, nB)]  # Plot a faint horizontal dotted line for the actual Target Q
         ax_q.axhline(target_val, color=color_list[iA], linestyle=':', alpha=0.8, label=f"Target Q({nA}|{nB})")
 
+    ax_q.set_xlabel("Annealing Step")
     ax_q.set_ylabel("Q Value", weight='bold')
 
-    # Combine legends from both axes
-    lines_1, labels_1 = ax_loss.get_legend_handles_labels()
-    lines_2, labels_2 = ax_q.get_legend_handles_labels()
-
-    # Prevent duplicate legend entries if multiple targets exist
-    by_label = dict(zip(labels_1 + labels_2, lines_1 + lines_2))
-    ax_loss.legend(by_label.values(), by_label.keys(), loc='upper center', bbox_to_anchor=(0.5, -0.15), ncol=3)
+    # Legend belongs to the Q history axes (it was previously drawn onto the loss figure by mistake)
+    handles, labels = ax_q.get_legend_handles_labels()
+    by_label = dict(zip(labels, handles))  # Prevent duplicate legend entries if multiple targets exist
+    ax_q.legend(by_label.values(), by_label.keys(), loc='upper center', bbox_to_anchor=(0.5, -0.15), ncol=2)
 
     fig_history.tight_layout()
 
