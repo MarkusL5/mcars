@@ -15,6 +15,7 @@ import plotly.graph_objects as go
 
 from MCARS_base import run_mcars_math, generate_mcars_plots, estimate_temperature_range
 from MCARS_advanced import NUM_N_BINS, MAX_N
+import mcars_api  # noqa: F401  Adds the /api job routes (used by SAMPI and other programs) to this server
 
 version_number = '3.2'
 

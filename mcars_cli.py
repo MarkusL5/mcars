@@ -194,7 +194,15 @@ def run_one(params_path, out_dir, seed=None, iterations=None, plots='png', cmap=
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    status = {'state': 'running', 'parameters_file': str(params_path), 'started': _now(), 'pid': os.getpid()}
+    status = {}
+    if (out / 'status.json').exists():  # Keep what a caller wrote at submit time (name, submitted, ...)
+        try:
+            status = json.loads((out / 'status.json').read_text())
+        except ValueError:
+            status = {}
+    for stale in ('error', 'traceback', 'finished'):
+        status.pop(stale, None)
+    status.update({'state': 'running', 'parameters_file': str(params_path), 'started': _now(), 'pid': os.getpid()})
     _write_json(out / 'status.json', status)
 
     try:

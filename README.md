@@ -29,6 +29,18 @@ With Docker, mount a folder and call the script instead of the dashboard:
 
 The published image is built for both x86 and Arm64 (for example a DGX Spark).
 
+### Job API (sending fits to a server)
+The dashboard server also answers a small job API under `/api`, so another program (SAMPI, a script, or `curl`) can send a parameters file to a shared machine such as a DGX Spark on the lab's Tailscale network and collect the results. Fits queue up and run in parallel, one CPU core each.
+
+- Submit: `curl -X POST --data-binary @my_parameters.json -H "Content-Type: application/json" "http://spark:8080/api/jobs?name=sample1"` (add `&seeds=8` for 8 runs with consecutive seeds). The reply lists the job ids.
+- Status: `curl http://spark:8080/api/jobs/<id>` gives `queued`, `running`, `done` (with target vs achieved values) or `failed` (with the error).
+- Results: `curl -o results.zip http://spark:8080/api/jobs/<id>/results.zip`, or one file with `/api/jobs/<id>/files/surface_map.png`.
+- Overview: `/api/jobs` lists all jobs; `/api/health` shows workers and queue length.
+
+A bad parameters file is refused at submit time with the reason. Settings, as environment variables: `MCARS_JOBS_DIR` (where results are kept; in Docker mount a volume at `/MCARS/jobs`), `MCARS_WORKERS` (fits at once, default all cores) and `MCARS_API_TOKEN` (if set, requests need the header `X-MCARS-Token`). Jobs still queued or running when the server stops are marked failed on the next start.
+
+Example on the Spark: `docker run -d --restart unless-stopped -p 8080:8080 -v mcars_jobs:/MCARS/jobs ghcr.io/mikee9265/mcars_olemiss:latest`
+
 ### 1 Mathematical background
 This work aims to bridge the gap from NP-SIMS to publication ready images, visualizing the yields and correlation coefficients. The algorithm treats the surface as a thermodynamic system, which undergoes annealing steps, to approach a surface that fits the experimental data. The main metric describing the success of the algorithm is the loss, E, describing the discrepancy between experimental and simulated Q values for each individual ion pair, m.
 
