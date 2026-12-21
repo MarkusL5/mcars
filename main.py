@@ -723,7 +723,7 @@ def main_page():
 
     def _assemble_export_dataframes():
         raw_data = last_run['raw_data']
-        spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats = raw_data
+        spot_counts, final_qs, sim_stats, coords, colors_int, spot_centers, h_steps, h_losses, h_temps, h_qs, h_swaps, swap_stats, adv_sim_stats, h_adv_qs, dist_sim_stats = raw_data[:15]  # index 15 is the seed
         engine_names = last_run['engine_names']
         engine_targets = last_run['engine_targets']
         total_probes = spot_counts.shape[0]

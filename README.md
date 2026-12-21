@@ -12,6 +12,23 @@ _____________________________
 - Or use `python main.py -- port XYZ` to use a specific port  
 - Copy the localhost address to a browser
 
+### Running without the dashboard
+`mcars_cli.py` runs a simulation from the command line, using the same `mcars_parameters.json` the dashboard saves and loads (use "Download Config (.json)"). This is meant for batch runs on a server and for other programs, such as SAMPI, that hand MCARS a parameters file and collect the results.
+
+- One run: `python mcars_cli.py run my_parameters.json --out results`
+- Several files at once, one CPU core each: `python mcars_cli.py run a.json b.json c.json --out results --jobs 3`
+- The same file with 8 different seeds, in parallel: `python mcars_cli.py run my_parameters.json --out results --seeds 8 --jobs 8`
+- Other options: `--seed`, `--iterations`, `--plots png|pdf|none`, `--cmap`. If the file has no temperatures, they are estimated automatically as with "Auto-Detect Temperature Range".
+
+Each run writes to its own folder (`results/<file name>` or `results/<file name>_seed<N>`): `status.json` (`running`, then `done` or `failed` with the error), `results.json` (seed, run time, target vs achieved values), the same final report, parameters, CSV data and plots as the dashboard's export, and `surface.npz` (site coordinates and species). A program that starts a run can watch `status.json` to know when it has finished.
+
+One run is a single Markov chain and uses one CPU core, so a many-core machine helps by running many runs at once with `--jobs`.
+
+With Docker, mount a folder and call the script instead of the dashboard:
+`docker run --rm -v "$PWD:/data" ghcr.io/mikee9265/mcars_olemiss:latest python mcars_cli.py run /data/my_parameters.json --out /data/results --jobs 4`
+
+The published image is built for both x86 and Arm64 (for example a DGX Spark).
+
 ### 1 Mathematical background
 This work aims to bridge the gap from NP-SIMS to publication ready images, visualizing the yields and correlation coefficients. The algorithm treats the surface as a thermodynamic system, which undergoes annealing steps, to approach a surface that fits the experimental data. The main metric describing the success of the algorithm is the loss, E, describing the discrepancy between experimental and simulated Q values for each individual ion pair, m.
 
