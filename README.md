@@ -12,6 +12,35 @@ _____________________________
 - Or use `python main.py -- port XYZ` to use a specific port  
 - Copy the localhost address to a browser
 
+### Running without the dashboard
+`mcars_cli.py` runs a simulation from the command line, using the same `mcars_parameters.json` the dashboard saves and loads (use "Download Config (.json)"). This is meant for batch runs on a server and for other programs, such as SAMPI, that hand MCARS a parameters file and collect the results.
+
+- One run: `python mcars_cli.py run my_parameters.json --out results`
+- Several files at once, one CPU core each: `python mcars_cli.py run a.json b.json c.json --out results --jobs 3`
+- The same file with 8 different seeds, in parallel: `python mcars_cli.py run my_parameters.json --out results --seeds 8 --jobs 8`
+- Other options: `--seed`, `--iterations`, `--plots png|pdf|none`, `--cmap`. If the file has no temperatures, they are estimated automatically as with "Auto-Detect Temperature Range".
+
+Each run writes to its own folder (`results/<file name>` or `results/<file name>_seed<N>`): `status.json` (`running`, then `done` or `failed` with the error), `results.json` (seed, run time, target vs achieved values), the same final report, parameters, CSV data and plots as the dashboard's export, and `surface.npz` (site coordinates and species). A program that starts a run can watch `status.json` to know when it has finished.
+
+One run is a single Markov chain and uses one CPU core, so a many-core machine helps by running many runs at once with `--jobs`.
+
+With Docker, mount a folder and call the script instead of the dashboard:
+`docker run --rm -v "$PWD:/data" ghcr.io/mikee9265/mcars_olemiss:latest python mcars_cli.py run /data/my_parameters.json --out /data/results --jobs 4`
+
+The published image is built for both x86 and Arm64 (for example a DGX Spark).
+
+### Job API (sending fits to a server)
+The dashboard server also answers a small job API under `/api`, so another program (SAMPI, a script, or `curl`) can send a parameters file to a shared machine such as a DGX Spark on the lab's Tailscale network and collect the results. Fits queue up and run in parallel, one CPU core each.
+
+- Submit: `curl -X POST --data-binary @my_parameters.json -H "Content-Type: application/json" "http://spark:8080/api/jobs?name=sample1"` (add `&seeds=8` for 8 runs with consecutive seeds). The reply lists the job ids.
+- Status: `curl http://spark:8080/api/jobs/<id>` gives `queued`, `running`, `done` (with target vs achieved values) or `failed` (with the error).
+- Results: `curl -o results.zip http://spark:8080/api/jobs/<id>/results.zip`, or one file with `/api/jobs/<id>/files/surface_map.png`.
+- Overview: `/api/jobs` lists all jobs; `/api/health` shows workers and queue length.
+
+A bad parameters file is refused at submit time with the reason. Settings, as environment variables: `MCARS_JOBS_DIR` (where results are kept; in Docker mount a volume at `/MCARS/jobs`), `MCARS_WORKERS` (fits at once, default all cores) and `MCARS_API_TOKEN` (if set, requests need the header `X-MCARS-Token`). Jobs still queued or running when the server stops are marked failed on the next start.
+
+Example on the Spark: `docker run -d --restart unless-stopped -p 8080:8080 -v mcars_jobs:/MCARS/jobs ghcr.io/mikee9265/mcars_olemiss:latest`
+
 ### 1 Mathematical background
 This work aims to bridge the gap from NP-SIMS to publication ready images, visualizing the yields and correlation coefficients. The algorithm treats the surface as a thermodynamic system, which undergoes annealing steps, to approach a surface that fits the experimental data. The main metric describing the success of the algorithm is the loss, E, describing the discrepancy between experimental and simulated Q values for each individual ion pair, m.
 
@@ -48,7 +77,7 @@ Correlation coefficients are set via the dropdown menu below the species manager
 <img width="789" height="924" alt="image" src="https://github.com/user-attachments/assets/bdcf506a-b189-4e29-8a27-0a0a9671392a" />
 
 The parameter section gives access to all parameters in the simulation. 
-The grid size describes one dimension of the lattice, so the total number of lattice sites will be the square of the grid size. The dot size is the surface area of one dot, as matplotlib defines it. It is automatically calculated based on the grid size, but can be changed manually id needed. The probe radius defines a neighborhood around each lattice site for the evaluation of dependent yields in lattice units. A value of 1 would sample the lattice site in question and it's immediate neighbors, while a value of 2 takes the immediate neighbors and secondary neighbors into account. The amount of steps describes the length of the Markov chain. The initial temperature and final temperature are necessary to calculate $T_0$ and $\alpha$. These values are also auto-calculated using the grid size, because larger grids lead to lower loss per step, which necessitates lower temperature to ensure an equal probability of accepting a bad swap.
+The grid size describes one dimension of the lattice, so the total number of lattice sites will be the square of the grid size. The grid size must be an even number, because the hexagonal lattice only wraps around correctly at the edges with an even number of rows. The dot size is the surface area of one dot, as matplotlib defines it. It is automatically calculated based on the grid size, but can be changed manually id needed. The probe radius defines a neighborhood around each lattice site for the evaluation of dependent yields in lattice units. A value of 1 would sample the lattice site in question and it's immediate neighbors, while a value of 2 takes the immediate neighbors and secondary neighbors into account. The random seed makes a run reproducible: leave it blank to draw a new seed for every run, or enter the seed listed in a previous run's report (and its exported parameters file) to reproduce that run exactly. The amount of steps describes the length of the Markov chain. The initial temperature and final temperature are necessary to calculate $T_0$ and $\alpha$. These values are also auto-calculated using the grid size, because larger grids lead to lower loss per step, which necessitates lower temperature to ensure an equal probability of accepting a bad swap.
 
 <img width="780" height="928" alt="image" src="https://github.com/user-attachments/assets/5dc2a8ac-9a29-4bce-95a2-2813b32a72c3" />
 
